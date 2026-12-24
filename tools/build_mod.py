@@ -35,7 +35,7 @@ see tools/mod_uses.py),
 and every entry gets a fixed timestamp so the same source always produces the same ZIP.
 """
 from __future__ import annotations
-import argparse, hashlib, io, json, re, shutil, subprocess, sys, tempfile, zipfile
+import argparse, hashlib, io, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,7 +46,7 @@ import importlib.util  # noqa: E402
 _kit_spec = importlib.util.spec_from_file_location("modkit_build", ROOT / "modkit/build.py")
 modkit = importlib.util.module_from_spec(_kit_spec)
 _kit_spec.loader.exec_module(modkit)
-JDK = Path(r"C:\Program Files\Java\jdk-25.0.4.1\bin")
+JDK = ws.JDK
 METHOD_DIFF = ROOT / "tools/method_diff.py"
 FIXED_DATE = "2026-01-01T00:00:00Z"
 FIXED_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
@@ -72,12 +72,6 @@ def release_member(zip_path: Path, name: str) -> bytes:
         if len(hits) != 1:
             raise SystemExit(f"{zip_path.name}: expected one {name}, found {hits}")
         return z.read(hits[0])
-
-
-def check_toolchain() -> None:
-    javac = subprocess.run([str(JDK / "javac"), "-version"], capture_output=True, text=True).stdout.strip()
-    if javac != "javac 25.0.4.1":  # standard 11: pinned toolchain
-        raise SystemExit(f"expected javac 25.0.4.1, found {javac!r}")
 
 
 def load_mod(mod: str) -> tuple[Path, dict, dict]:
@@ -135,7 +129,7 @@ def build_jar(d: Path, build: dict, cp: list[str], tmp: Path, bitwig: Path) -> t
         args.write_text("\n".join(f'"{f.as_posix()}"' for f in files))
         p = subprocess.run([str(JDK / "javac"), "--release", release, "-nowarn", "-proc:none", "-encoding", "UTF-8"]
                            + (["-g"] if build.get("debug") else []) + [
-                            "-implicit:none", "-sourcepath", str(src), "-cp", ";".join(cp), "-d", str(classes), f"@{args}"],
+                            "-implicit:none", "-sourcepath", str(src), "-cp", os.pathsep.join(cp), "-d", str(classes), f"@{args}"],
                            capture_output=True, text=True, errors="replace")
         if p.returncode:
             raise SystemExit(f"javac --release {release} failed:\n{p.stdout}{p.stderr}")
@@ -313,6 +307,8 @@ def write_zip(mod: str, files: dict[str, bytes]) -> bytes:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for n, b in sorted(files.items()):
             info = zipfile.ZipInfo(f"{mod}/{n}", FIXED_ZIP_TIME)
+            info.create_system = 0  # the same bytes wherever it is built (Python writes 3 outside Windows)
+            info.external_attr = 0o600 << 16
             info.compress_type = zipfile.ZIP_STORED if n.endswith("/") else zipfile.ZIP_DEFLATED
             z.writestr(info, b)
     return buf.getvalue()
@@ -424,7 +420,7 @@ def main() -> int:
     g.add_argument("--replace", action="store_true", help="overwrite an existing release of this version")
     g.add_argument("--out", type=Path, help="write the ZIP to this folder; releases/ is not touched")
     a = ap.parse_args()
-    check_toolchain()
+    ws.check_toolchain()
     d, manifest, build = load_mod(a.mod)
     ver = manifest["mod"]["version"]
     out = d / "releases" / f"{a.mod}-{ver}.zip"
