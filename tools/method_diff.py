@@ -1,6 +1,7 @@
 """usage: method_diff.py <want.class> <got.class> [method-substring]  -- per-method javap -c -v diff, cp indexes stripped"""
 import re, subprocess, sys, difflib
-J = r"C:\Program Files\Java\jdk-25.0.4.1\bin\javap"
+import workspace
+J = str(workspace.JDK / "javap")
 JUMP = re.compile(r"^(\s*)(\d+): (if\w*|goto\w*|jsr\w*)(\s+)(\d+)(.*)$")
 INSN = re.compile(r"^(\s*)(\d+): (\S+)(.*)$")
 

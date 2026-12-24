@@ -18,15 +18,18 @@ overrides any of these, as a path relative to the workspace or absolute:
   {"bml": "BML", "mods": "Mods", "mapper": "Mapper", "internal": "Internal", "bitwig": "bitwig",
    "maps": "Mapper/maps", "installs": "testing/installs", "results": "Internal/testing/results",
    "test_components": "Internal/test-components", "accepted": "Mods/README.md",
-   "bitwig_jars": {"6.1.4": "C:/Program Files/Bitwig Studio/bin"}}
+   "bitwig_jars": {"6.1.4": "C:/Program Files/Bitwig Studio/bin"},
+   "jdk": "/opt/jdk-25.0.4.1+1/bin"}
 
 "bitwig_jars" names a folder holding bitwig.jar and libs.jar for a version (e.g. an installed Bitwig's bin folder),
 instead of bitwig/jars/<version>/bitwig<v>.jar and libs<v>.jar.
+"jdk" names the folder holding javac, java, jar and javap. Without it: C:\\Program Files\\Java\\jdk-25.0.4.1\\bin on
+Windows, $JAVA_HOME/bin on Linux and macOS (or the PATH, when JAVA_HOME isn't set).
 
 Mods are found by ID in BML/frameworks/ and Mods/.
 """
 from __future__ import annotations
-import json, os
+import json, os, subprocess
 from pathlib import Path
 
 BML = Path(__file__).resolve().parent.parent
@@ -50,6 +53,21 @@ RESULTS = _path("results", INTERNAL / "testing" / "results" if INTERNAL.is_dir()
 TEST_COMPONENTS = _path("test_components", INTERNAL / "test-components" if INTERNAL.is_dir() else WORKSPACE / "test-components")
 ACCEPTED = _path("accepted", MODS / "README.md")
 MOD_FOLDERS = (BML / "frameworks", MODS)
+if os.name == "nt":
+    _jdk_default = Path(r"C:\Program Files\Java\jdk-25.0.4.1\bin")
+else:  # Path() / "javac" is plain "javac", which is looked up on the PATH
+    _jdk_default = Path(os.environ["JAVA_HOME"]) / "bin" if os.environ.get("JAVA_HOME") else Path()
+JDK = _path("jdk", _jdk_default)
+
+
+def check_toolchain() -> None:
+    javac = str(JDK / "javac")
+    try:
+        found = subprocess.run([javac, "-version"], capture_output=True, text=True).stdout.strip()
+    except OSError as e:
+        raise SystemExit(f"can't run {javac} ({e.strerror}); set \"jdk\" in {_CONFIG}")
+    if found != "javac 25.0.4.1":  # standard 11: pinned toolchain
+        raise SystemExit(f"expected javac 25.0.4.1, found {found!r} ({javac}); set \"jdk\" in {_CONFIG}")
 
 
 def find_mod_dir(mod_id: str) -> Path | None:

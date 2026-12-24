@@ -2,6 +2,14 @@
 
 The tools work in a **workspace**: one folder holding the repositories side by side (`BML/`, `Mods/`, and optionally `Mapper/` and `Internal/`), Bitwig's jars (`bitwig/jars/<version>/`) and the generated test installs (`testing/installs/`). `workspace.py` finds each part: the workspace is BML's parent folder (or `BML_WORKSPACE`), and an optional, untracked `workspace.json` at its root overrides any folder (keys and defaults in `workspace.py`). Without `Mapper/`, map packs come from `maps/<version>/` (e.g. from a downloaded release); without `Internal/`, results go to `testing/results/`. Mods are found by ID in `BML/frameworks/` (the frameworks) and `Mods/`.
 
+`build_mod.py`, `modkit/build.py` and `method_diff.py` run on Windows, Linux and macOS with JDK 25.0.4.1. They look for it in `C:\Program Files\Java\jdk-25.0.4.1\bin` on Windows, and in `$JAVA_HOME/bin` (or on the PATH, when `JAVA_HOME` isn't set) on Linux and macOS. The `jdk` key in `workspace.json` names another folder, the one holding `javac`, `java`, `jar` and `javap`:
+
+```json
+{"jdk": "/home/me/opt/jdk-25.0.4.1/bin"}
+```
+
+Use Oracle's JDK. `jar` writes the JDK's vendor into `META-INF/MANIFEST.MF`, so another vendor's 25.0.4.1 gives the same classes but a `helper.jar` with another hash. `loader/build.py` still builds on Windows only (`loader/README.md`).
+
 | Script | Use |
 |---|---|
 | `build_mod.py <mod-id> [--check \| --replace]` | Build `<mod folder>/releases/<id>-<version>.zip` from the mod's `src/`, `mod.json`, `build.json` and `package/` (layout in `Mods/README.md`). `--check` builds in a temp folder and compares with the existing ZIP of that version. It passes when every class is byte-exact or has the same instructions member by member (line numbers, constant-pool indexes, lambda numbering, member order, stack-map frame types and class-attribute order may differ, and the last two are listed) and the class versions, jar resources and shipped files match. `--out DIR` writes the ZIP elsewhere for testing. Refuses without source. A mod with `"kit": true` in `build.json` is built with the mod kit (`modkit/README.md`): compiled against the kit's compile jar, finished by `modkit finish`, and its shipped `mod.json` generated. |

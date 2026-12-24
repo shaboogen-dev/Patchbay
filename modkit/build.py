@@ -24,18 +24,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "out"
 CACHE = HERE / "cache"
-JDK = Path(r"C:\Program Files\Java\jdk-25.0.4.1\bin")
 FIXED_DATE = "2026-01-01T00:00:00Z"
 API_SRC = ROOT / "loader/src/loader/api/src"
 sys.path.insert(0, str(ROOT / "tools"))
 import workspace  # noqa: E402
+JDK = workspace.JDK
 PARTS = {"bml-api.jar": (API_SRC, "17", None), "bml-modkit.jar": (HERE / "src/tool", "25", "bml.modkit.ModKit")}
-
-
-def check_toolchain() -> None:
-    javac = subprocess.run([str(JDK / "javac"), "-version"], capture_output=True, text=True).stdout.strip()
-    if javac != "javac 25.0.4.1":  # standard 11: pinned toolchain
-        raise SystemExit(f"expected javac 25.0.4.1, found {javac!r}")
 
 
 def source_hash(src: Path) -> str:
@@ -64,7 +58,7 @@ def ensure() -> dict[str, Path]:
         target, stamp = OUT / jar, OUT / (jar + ".src-sha256")
         want = source_hash(src)
         if not (target.is_file() and stamp.is_file() and stamp.read_text().strip() == want):
-            check_toolchain()
+            workspace.check_toolchain()
             OUT.mkdir(exist_ok=True)
             build_jar(src, release, main, target)
             stamp.write_text(want + "\n")
