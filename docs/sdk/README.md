@@ -24,7 +24,7 @@ Read them in this order the first time:
 
 - **Reference version: Bitwig 6.1.4, on your platform.** Write mods against Bitwig 6.1.4's names (`"bitwig_version": "6.1.4"` in `mod.json`), from the Windows, macOS or Linux jar, whichever you have; `built_against` names the platform too. BML's map packs then translate the mod to every supported version (6.0, 6.1, 6.1.1, 6.1.2, 6.1.3 and 6.1.4) on all three platforms. This guide's examples use Windows x64.
 - **`mod.json` is the contract.** BML reads only the manifest and the files it names. The mod kit is the recommended way to write the manifest's hooks, not a requirement.
-- **Toolchain:** JDK 25.0.4.1 (`javac --release 21`), Windows, Python 3 for BML's tools. The commands in this guide are for PowerShell 7 (`pwsh`); Windows PowerShell 5.1 writes `>` redirections as UTF-16, while BML's Python tools read UTF-8.
+- **Toolchain:** JDK 25.0.4.1 (`javac --release 21`), Python 3 for BML's tools, on Windows, Linux or macOS. The commands in this guide are for PowerShell 7 (`pwsh`), and [building.md](building.md#build-on-linux-and-macos) has the build steps for `sh` too; Windows PowerShell 5.1 writes `>` redirections as UTF-16, while BML's Python tools read UTF-8.
 - **Bitwig's names are obfuscated.** Bitwig's internal classes and members have short meaningless names (`dWb`, `HL`), and they change with every Bitwig release. A mod names them only in its Java source, in 6.1.4's names, each with a short comment saying what it is.
 - **Never ship Bitwig's files.** A mod contains its own code and files only. To use one of Bitwig's icons, a mod references it (`"kind": "bitwig"`); it never copies it.
 - **Never edit compiled files.** Every change to a mod is made in its source and rebuilt.

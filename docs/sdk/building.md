@@ -11,13 +11,15 @@ There are two ways to build:
 
 | What | Check |
 |---|---|
-| JDK 25.0.4.1 | `& 'C:\Program Files\Java\jdk-25.0.4.1\bin\javac.exe' -version` prints `javac 25.0.4.1` |
-| Bitwig Studio 6.1.4's `bitwig.jar` and `libs.jar` | `(Get-FileHash <bitwig.jar>).Hash` is `5C38187EEBE14CE7E5FDAA9D8F1EAC0E9B2A34116F57D6A854CEF7A31F2845C0` |
+| JDK 25.0.4.1 | `& 'C:\Program Files\Java\jdk-25.0.4.1\bin\javac.exe' -version` prints `javac 25.0.4.1`; on Linux and macOS, `<jdk>/bin/javac -version` |
+| Bitwig Studio 6.1.4's `bitwig.jar` and `libs.jar` | `(Get-FileHash <bitwig.jar>).Hash` is `5C38187EEBE14CE7E5FDAA9D8F1EAC0E9B2A34116F57D6A854CEF7A31F2845C0` for Windows. Linux's and macOS's jars are other files with other names in them: use the jar of the platform in the mod's `built_against` |
 | The mod kit: `bml-api.jar`, `bml-modkit.jar` | in a BML install from the tester release, `<BML>\modkit\`; in a BML workspace, `BML\modkit\out\` (`python BML\modkit\build.py` builds them) |
 | Each framework the mod uses: its `helper.jar` | in a BML install from the tester release, `<BML>\mods\<framework-id>\helper.jar`; in a BML workspace, inside its release ZIP, e.g. `BML\frameworks\action-menu-composition-framework\releases\action-menu-composition-framework-0.5.1-dev.1.zip` |
 | Python 3 | for the offline check and the version check |
 
 ## Build, step by step
+
+On Linux and macOS, use the `sh` commands in [Build on Linux and macOS](#build-on-linux-and-macos) instead.
 
 Run in PowerShell. Set these once per session; the `C:\work\...` paths are examples, so put your own folders there (`C:\bml` stands for your BML workspace: the folder holding `BML\`) (every later command uses the variables, except the few paths marked as examples).
 
@@ -108,6 +110,57 @@ if (Test-Path "$Mod\package") { Copy-Item "$Mod\package\*" $Out -Recurse }
 ```powershell
 Copy-Item "$Mod\src" $Out -Recurse; Copy-Item "$Mod\build.json" $Out
 Compress-Archive -Path $Out -DestinationPath 'C:\work\out\example-device-name-0.1.0.zip'
+```
+
+## Build on Linux and macOS
+
+The same steps in `sh`. Set these once per session; the paths are examples. `BITWIG_BIN` is the folder holding `bitwig.jar` and `libs.jar`: `/opt/bitwig-studio/bin` on Linux, `/Applications/Bitwig Studio.app/Contents/Java` on macOS. Its `bitwig.jar` must be the build in the mod's `built_against`, for example 6.1.4 for Linux with `"platform": "linux"`. To build a mod written against Windows names, use Windows' jars.
+
+```sh
+JDK="$HOME/opt/jdk-25.0.4.1/bin"
+KIT="$HOME/bml/BML/modkit/out"                  # bml-api.jar, bml-modkit.jar
+BITWIG_BIN=/opt/bitwig-studio/bin
+MOD="$HOME/work/example-device-name"            # the mod's source folder
+WORK="$HOME/work/build/example-device-name"     # scratch space for this build
+OUT="$HOME/work/out/example-device-name"        # the installable folder; its name is the mod ID
+COMPILE="$HOME/work/build/bitwig614-compile.jar"
+```
+
+Steps 1 to 6:
+
+```sh
+# 1. Start clean
+rm -rf "$WORK" "$OUT"
+mkdir -p "$WORK/classes" "$WORK/deps" "$OUT"
+
+# 2. The compile jar, once per Bitwig version and platform
+[ -f "$COMPILE" ] || "$JDK/java" -jar "$KIT/bml-modkit.jar" compile-jar "$BITWIG_BIN/bitwig.jar" "$COMPILE"
+
+# 3. The frameworks' jars: one line per framework in classpath_mods
+unzip -q "$HOME/bml/BML/frameworks/action-menu-composition-framework/releases/action-menu-composition-framework-0.5.1-dev.1.zip" -d "$WORK/deps"
+
+# 4. Compile. The classpath is joined with ":", not ";"
+CP="$COMPILE:$BITWIG_BIN/libs.jar:$KIT/bml-api.jar"
+for jar in "$WORK"/deps/*/helper.jar; do CP="$CP:$jar"; done
+find "$MOD/src" -name '*.java' -exec "$JDK/javac" --release 21 -proc:none -encoding UTF-8 -implicit:none \
+    -sourcepath "$MOD/src" -cp "$CP" -d "$WORK/classes" {} +
+
+# 5. Finish. A mod that uses no framework leaves out the last argument
+"$JDK/java" -jar "$KIT/bml-modkit.jar" finish "$WORK/classes" "$WORK/hooks.json" \
+    "$BITWIG_BIN/bitwig.jar" "$BITWIG_BIN/libs.jar" "$WORK"/deps/*/helper.jar
+
+# 6. helper.jar, with the non-Java files in src/
+cp -R "$MOD/src/." "$WORK/classes/"
+find "$WORK/classes" -name '*.java' -delete
+"$JDK/jar" --create --file "$OUT/helper.jar" -C "$WORK/classes" .
+```
+
+Step 7 is the same on every platform: write the finished `mod.json` into `$OUT` ([rules below](#the-finished-modjson)). Then step 8:
+
+```sh
+cp "$MOD/README.md" "$OUT/"
+if [ -d "$MOD/images" ]; then cp -R "$MOD/images" "$OUT/"; fi
+if [ -d "$MOD/package" ]; then cp -R "$MOD/package/." "$OUT/"; fi
 ```
 
 ## The finished mod.json
@@ -208,6 +261,14 @@ Stock bitwig.jar was read and hashed; it was NOT modified.
 
 and the exit code (`$LASTEXITCODE`) is 0.
 
+On Linux and macOS (there with `"/Applications/Bitwig Studio.app/Contents/Java"` as the Bitwig folder):
+
+```sh
+sh <BML>/loader/prepare-mod.sh /opt/bitwig-studio/bin ~/work/check-mods
+```
+
+It ends with the same `PREPARE_OK` lines, with `runtime_build=linux-6.1.4` or `macos-6.1.4`.
+
 **In a BML workspace**, build a throwaway install outside `testing\installs\` and run its guard:
 
 ```powershell
@@ -217,6 +278,14 @@ python C:\work\check-install\guard_selective.py --prepare --bitwig-bin 'C:\Progr
 ```
 
 `--out` must not exist yet. The suite build ends with a `Next:` hint without `--bitwig-bin`; without it the guard uses `C:\Program Files\Bitwig Studio\bin`. The guard prints `STOCK_HASH_OK 6.1.4 <hash> MODS <n>` (the Bitwig jar is 6.1.4's), then `OFFLINE_RESULT {"status": "OFFLINE_PASS", ...}` with `"prepare_ok": true`, and exits with 0. The `PREPARE_OK ...` line itself is inside `OFFLINE_RESULT` (`preparer_signal`) and near the top of the full preparation log, `C:\work\check-install\OFFLINE-SELECTIVE-PREP.log`.
+
+The guard runs on Windows only. For Linux, build the install as `linux-6.1.4` and run its `prepare-mod.sh`. This needs the loader's core ZIP in `BML/loader/releases/` (or `--loader ZIP`), which `loader/build.py` makes on Windows only; without it, use a BML install, as above.
+
+```sh
+cd ~/bml   # your BML workspace
+python3 BML/tools/bml_build.py suite linux-6.1.4 --out ~/work/check-install --mods-from ~/work/check-mods
+sh ~/work/check-install/loader/prepare-mod.sh /opt/bitwig-studio/bin ~/work/check-install/mods
+```
 
 Either way, the Bitwig folder you pass is a Bitwig 6.1.4 install's `bin` folder: next to `bin\` it needs Bitwig's `jre\` and `resources\` (for `kind: bitwig` resources).
 
@@ -249,7 +318,7 @@ Repeat for each version. Expect `OFFLINE_PASS` with `runtime_build=windows-<v>`.
 
 ## Try it in Bitwig
 
-Copy the mod's folder (and its frameworks) into `<BML>\mods\`, tick it in the Patchbay window, and launch Bitwig from there. Lines the mod writes with `MOD.log(...)` appear as `[<mod-id>] ...` in Bitwig's log, `%LOCALAPPDATA%\Bitwig Studio\BitwigStudio.log`; in a Debug launch also in `<BML>\sessions\<session>\traces\mod.log`.
+Copy the mod's folder (and its frameworks) into `<BML>\mods\`, tick it in the Patchbay window, and launch Bitwig from there. Lines the mod writes with `MOD.log(...)` appear as `[<mod-id>] ...` in Bitwig's log, `%LOCALAPPDATA%\Bitwig Studio\BitwigStudio.log` (Linux: `~/.BitwigStudio/log/BitwigStudio.log`, macOS: `~/Library/Logs/Bitwig/BitwigStudio.log`); in a Debug launch also in `<BML>\sessions\<session>\traces\mod.log`.
 
 ## When something fails
 
@@ -282,6 +351,14 @@ For a mod kept in `Mods/<mod-id>/` (layout in `Mods/README.md`), with `"kit": tr
 ```powershell
 Set-Location C:\bml   # your BML workspace: the folder holding BML\ and Mods\
 python BML\tools\build_mod.py <mod-id>
+```
+
+On Linux and macOS, name the JDK's `bin` folder once, in `workspace.json` in the workspace folder (or set `JAVA_HOME`), and run the same script:
+
+```sh
+cd ~/bml   # your BML workspace
+echo '{"jdk": "/home/me/opt/jdk-25.0.4.1/bin"}' > workspace.json   # only if you have no workspace.json yet
+python3 BML/tools/build_mod.py <mod-id>
 ```
 
 It runs steps 1–8, takes Bitwig's jars from the workspace's `bitwig/jars/<built_against>/`, takes each `classpath_mods` framework's `helper.jar` from `BML/frameworks/<framework-id>/releases/<framework-id>-<version>.zip` (a bare `<mod-id>` means the version in the Accepted column of `Mods/README.md`), ships each image the README references, usually from `images/` (and stops if one is missing, outside the mod's folder, or not a PNG, JPEG or GIF: [README images](mods.md#readme-images)), adds `src/`, `build.json`, `uses.tsv` and `SHA256SUMS.txt`, and writes `Mods/<mod-id>/releases/<mod-id>-<version>.zip`. It refuses to build a mod without Java source, and to overwrite an existing release (`--replace` rebuilds it, `--out DIR` writes elsewhere). Unpack the ZIP for the offline check.

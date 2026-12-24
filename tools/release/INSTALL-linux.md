@@ -74,7 +74,7 @@ Deleting Patchbay's folder doesn't remove the settings. To remove them, use **Se
 | Map packs | `maps/` |
 | Offline check | `loader/prepare-mod.sh` |
 
-The guide's build steps are written for Windows (PowerShell). The offline check works here too: put the mods to check, and the frameworks they need (copy their folders from `~/@FOLDER@/mods/`), into one folder, e.g. `~/check-mods`, and run:
+The guide's build steps are written for Windows (PowerShell); `docs/sdk/building.md` has them for `sh` too, under "Build on Linux and macOS". For the offline check, put the mods to check, and the frameworks they need (copy their folders from `~/@FOLDER@/mods/`), into one folder, e.g. `~/check-mods`, and run:
 
 ```sh
 sh ~/@FOLDER@/loader/prepare-mod.sh /opt/bitwig-studio/bin ~/check-mods
