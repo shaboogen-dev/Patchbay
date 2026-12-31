@@ -1,4 +1,4 @@
-"""returns: all (the *-all commands of bitwig-mod-preparer.jar): the bridge runs at every return.
+"""returns: all (the *-all commands of patchbay-mod-preparer.jar): the bridge runs at every return.
 
 Run from an install (or a release folder): python loader/tests/smoke_every_return.py. Needs javac and java on PATH.
 A class with several returns per method (instance and static, int/long/double/object parameters, object and void
@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil, subprocess, tempfile
 
 S = Path(__file__).resolve().parents[2]
-TOOL = S / "loader/tools/bitwig-mod-preparer.jar"
+TOOL = S / "loader/tools/patchbay-mod-preparer.jar"
 T = Path(tempfile.mkdtemp(prefix="bml-every-return-"))
 src = T / "src/t"; src.mkdir(parents=True)
 (src / "Multi.java").write_text("""package t;

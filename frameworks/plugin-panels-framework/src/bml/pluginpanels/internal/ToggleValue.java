@@ -2,22 +2,21 @@ package bml.pluginpanels.internal;
 
 import bitwig.obf.AQw; // an on/off value a widget can show and set
 import bitwig.obf.foz; // a listener
-import bitwig.obf.uUk; // a plug-in parameter
 
 /**
- * The value behind a toggle for a two-step plug-in parameter: on when the normalised value is at
+ * The value behind a toggle for a two-step parameter: on when the normalised value is at
  * least 0.5; Bitwig's own toggle button sets it through {@link Gesture}.
  */
 final class ToggleValue implements AQw {
-    private final uUk parameter;
+    private final Param parameter;
 
-    ToggleValue(uUk parameter) {
+    ToggleValue(Param parameter) {
         this.parameter = parameter;
     }
 
     @Override
     public boolean getBoolValue() {
-        return Plugin.normalized(parameter) >= 0.5;
+        return parameter.normalized() >= 0.5;
     }
 
     @Override
@@ -26,7 +25,7 @@ final class ToggleValue implements AQw {
         try {
             Gesture.setNormalized(parameter, on ? 1 : 0);
         } catch (Throwable t) {
-            Panels.report("toggle-set", "setting " + Plugin.paramName(parameter) + " failed", t);
+            Panels.report("toggle-set", "setting " + parameter.name() + " failed", t);
         }
     }
 
@@ -52,11 +51,11 @@ final class ToggleValue implements AQw {
 
     @Override
     public void addListener(foz listener) {
-        parameter.cfM(listener); // value listener
+        parameter.listen(listener); // value listener
     }
 
     @Override
     public void removeListener(foz listener) {
-        parameter.MRY(listener);
+        parameter.unlisten(listener);
     }
 }

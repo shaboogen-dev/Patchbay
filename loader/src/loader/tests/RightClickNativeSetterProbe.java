@@ -1,18 +1,18 @@
 import java.lang.reflect.Method;
 
-/** Real 6.1.4 type, prepared ORIGINAL v1.1.0 helper, resolved BML target. */
+/** Real 6.1.4 type, prepared ORIGINAL v1.1.0 helper, resolved Patchbay target. */
 public final class RightClickNativeSetterProbe {
     public static void main(String[] args) throws Exception {
         Class<?> nativePanel=Class.forName("com.bitwig.flt.widget.core.device.yPU",false,
                                               ClassLoader.getSystemClassLoader());
-        Class<?> helper=Class.forName("com.bitwig.mods.remotepagebuttons.RemoteControlPageButtonsAlwaysVisible");
+        Class<?> helper=Class.forName("patchbay.mods.remote_control_page_buttons_always_visible.RemoteControlPageButtonsAlwaysVisible");
         Method find=helper.getDeclaredMethod("findEditorSetter",Class.class);
         find.setAccessible(true);
         Object result;
         try {
             result=find.invoke(null,nativePanel);
         } catch(java.lang.reflect.InvocationTargetException e) {
-            throw new AssertionError("BML class owner lookup failed",e.getCause());
+            throw new AssertionError("Patchbay class owner lookup failed",e.getCause());
         }
         if(!(result instanceof Method method))throw new AssertionError("Unexpected result "+result);
         if(!method.getDeclaringClass().equals(nativePanel) ||

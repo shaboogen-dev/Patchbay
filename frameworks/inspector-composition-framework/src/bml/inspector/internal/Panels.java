@@ -128,7 +128,8 @@ final class Panels {
             return; // its content failed: the block isn't shown
         }
         List<Registry.Listener> listeners = Registry.listeners();
-        if (listeners.isEmpty()) return;
+        boolean minimise = Minimise.on();
+        if (listeners.isEmpty() && !minimise) return;
         BuiltBlock built = own != null
                 ? new BuiltBlock(own.context, own.declared.title, own.declared.modId, own.declared.id, section.panel, group)
                 : new BuiltBlock(contextOf(section.panel), section.title, null, null, section.panel, group);
@@ -139,6 +140,7 @@ final class Panels {
                 report("listener-" + l.modId(), "mod " + l.modId() + ": block listener failed", t);
             }
         }
+        if (minimise) Minimise.built(built); // after the mods' listeners: they see Bitwig's own block
     }
 
     static void sectionEnds(dve block) {
@@ -215,9 +217,12 @@ final class Panels {
      * live text, "NOTE" for one note and "NOTES (8)" for eight, so a count in brackets and a plural are allowed.
      */
     private static boolean names(String shown, String block) {
-        String t = shown.toLowerCase(java.util.Locale.ROOT).trim().replaceFirst("\\s*\\(\\d+\\)$", "");
+        String t = COUNT.matcher(shown.toLowerCase(java.util.Locale.ROOT).trim()).replaceFirst("");
         return t.equals(block) || t.equals(block + "s");
     }
+
+    /** A count in brackets at the end of a title, as in "NOTES (8)". */
+    private static final java.util.regex.Pattern COUNT = java.util.regex.Pattern.compile("\\s*\\(\\d+\\)$");
 
     /** Where {@code target} sits in the panel's widget tree (five levels deep at most); null if not exactly once. */
     private static Anchor anchor(dvW root, dve target) {

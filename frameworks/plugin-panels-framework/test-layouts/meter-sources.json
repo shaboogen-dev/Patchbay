@@ -1,0 +1,7 @@
+{
+  "match": { "name": "Meter Sources Test" },
+  "columns": [
+    { "items": [ { "canvas": [ { "meter": "input", "style": "level", "x": 0, "y": 0 } ], "width": 60, "height": 80 } ] },
+    { "items": [ { "meter": "input", "style": "bar" }, { "meter": "output", "style": "bar" } ] }
+  ]
+}

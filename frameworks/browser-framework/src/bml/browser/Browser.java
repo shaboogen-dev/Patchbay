@@ -46,4 +46,30 @@ public interface Browser {
      * filters stay. Several requests close together make one rebuild.
      */
     void rebuild(String why);
+
+    /**
+     * Adds an accessory to every browser search field: the side browser of every window and the
+     * pop-up browser. {@code factory} builds it for each field as the browser is built; it shows at
+     * the right end of the field, after Bitwig's own buttons, whatever view is chosen, and goes
+     * wherever the field goes. Accessories of several mods sit side by side, by mod ID, then in the
+     * order each mod declares them. {@code accessoryId} only needs to be unique within the mod. With
+     * no accessory declared, the fields are Bitwig's. Applies to browsers built from then on: call it
+     * in {@code declare}.
+     */
+    void searchAccessory(String accessoryId, SearchAccessory factory);
+
+    /**
+     * Adds a widget beside the search field, for what a small button can't say, such as a button with a text. In the pop-up
+     * browser it stands to the right of the field, which gets narrower. The side browser has no room beside its field, so
+     * there it goes in the field, as {@link #searchAccessory} places it: return an icon button for {@link Scope#SIDE}. The
+     * order is as for accessories.
+     */
+    void besideSearch(String accessoryId, SearchAccessory factory);
+
+    /**
+     * This mod's folders of .wav files to list as wavetables. {@code store} is a folder of the mod's own for their indexes,
+     * such as a manifest resource with {@code "persistence": "created"}: nothing else may be kept in it. {@code check} says
+     * which files can be used. One per mod; the object may be kept and used later.
+     */
+    WavetableFolders wavetableFolders(java.nio.file.Path store, WavetableFolders.Check check);
 }

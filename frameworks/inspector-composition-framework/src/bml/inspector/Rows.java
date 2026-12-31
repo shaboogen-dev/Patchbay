@@ -3,6 +3,8 @@ package bml.inspector;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleConsumer;
@@ -27,6 +29,7 @@ import bitwig.obf.rMe; // a value
 import bitwig.obf.ujq; // a number value
 import bitwig.obf.w3; // Bitwig's Inspector widget styles
 import bitwig.obf.xDN; // a whole-number value
+import bml.api.Bml;
 
 /**
  * Bitwig's own Inspector rows, for a block's content, bound to values the mod keeps: a label with a number field, a
@@ -34,7 +37,37 @@ import bitwig.obf.xDN; // a whole-number value
  * getter is asked whenever Bitwig shows a row, the setter runs when the user changes it.
  */
 public final class Rows {
+    private static final Bml.Mod LOG = Bml.mod("inspector-composition-framework");
+    private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
+
     private Rows() {
+    }
+
+    /**
+     * A mod's callback (getter, setter, condition, listener, click) failed. Bitwig calls rows while it draws and while
+     * it handles the user's change, so the failure stays here: logged once per row and kind, and the row carries on.
+     */
+    private static void failed(String row, String what, Throwable t) {
+        if (REPORTED.add(row + "|" + what)) LOG.log("row \"" + row + "\": " + what + " failed; contained", t);
+    }
+
+    /** Runs a mod's callback, containing a failure. */
+    private static void run(String row, String what, Runnable callback) {
+        try {
+            callback.run();
+        } catch (Throwable t) {
+            failed(row, what, t);
+        }
+    }
+
+    /** Asks a mod's condition, containing a failure (read as {@code fallback}). */
+    private static boolean ask(String row, String what, BooleanSupplier condition, boolean fallback) {
+        try {
+            return condition.getAsBoolean();
+        } catch (Throwable t) {
+            failed(row, what, t);
+            return fallback;
+        }
     }
 
     /** The rows, one under another, as Bitwig spaces its own. This is what a block's content returns. */
@@ -63,7 +96,7 @@ public final class Rows {
      */
     public static Object number(BlockContext context, String label, int min, int max, int resetTo, String suffix,
                                 boolean signed, DoubleSupplier get, DoubleConsumer set, BooleanSupplier enabled) {
-        WholeValue value = new WholeValue(context, min, max, get, set);
+        WholeValue value = new WholeValue(context, label, min, max, get, set);
         value.enabled = enabled;
         dNN field = field(context, value, min, max, resetTo);
         if (min < 0 && max > 0) {
@@ -73,7 +106,7 @@ public final class Rows {
             }
         }
         field.cfM(new Format(suffix, signed));
-        enable(context, field, enabled);
+        enable(context, label, field, enabled);
         return aLZ.cfM(label, (String) null, field);
     }
 
@@ -111,18 +144,18 @@ public final class Rows {
         }
         String[] shown = labels.clone();
         int last = shown.length - 1;
-        WholeValue value = new WholeValue(context, 0, last, get::getAsInt, step -> set.accept((int) step));
+        WholeValue value = new WholeValue(context, label, 0, last, get::getAsInt, step -> set.accept((int) step));
         value.enabled = enabled;
         dNN field = field(context, value, 0, last, Math.max(0, Math.min(last, resetTo)));
         field.cfM(new StepFormat(shown));
-        enable(context, field, enabled);
+        enable(context, label, field, enabled);
         return aLZ.cfM(label, (String) null, field);
     }
 
     /** The widget's own enabled property, read now and whenever the block's rows are read again. */
-    private static void enable(BlockContext context, dve widget, BooleanSupplier enabled) {
+    private static void enable(BlockContext context, String label, dve widget, BooleanSupplier enabled) {
         widget.nOs().setBoolValue(enabled.getAsBoolean()); // the widget's enabled property
-        context.refreshers.add(() -> widget.nOs().setBoolValue(enabled.getAsBoolean()));
+        context.refreshers.add(() -> widget.nOs().setBoolValue(ask(label, "enabled", enabled, true)));
     }
 
     /** A dropdown, in a row with its label: see {@link #choice}. */
@@ -145,7 +178,7 @@ public final class Rows {
      */
     public static Choice choice(BlockContext context, String label, String[] options, IntSupplier get, IntConsumer set,
                                 BooleanSupplier enabled) {
-        OptionValue value = new OptionValue(context, options, get, set);
+        OptionValue value = new OptionValue(context, label, options, get, set);
         value.enabled = enabled;
         dBX list = dBX.cfM(value, (Object[]) options); // Bitwig shows a String option as it is
         list.IwV("(mixed)");
@@ -153,7 +186,7 @@ public final class Rows {
         list.MRY(w3.MRY); // its style, as Bitwig's Inspector dropdowns
         dve row = aLZ.cfM(label, (String) null, list);
         context.refreshers.add(value::changed);
-        enable(context, list, enabled);
+        enable(context, label, list, enabled);
         return new Choice() {
             @Override
             public Object row() {
@@ -180,15 +213,19 @@ public final class Rows {
         for (Object row : rows) {
             group.HL((dve) row); // add
         }
-        group.t_(condition.getAsBoolean()); // shown or hidden
-        context.refreshers.add(() -> group.t_(condition.getAsBoolean()));
+        boolean[] shown = {condition.getAsBoolean()};
+        group.t_(shown[0]); // shown or hidden
+        context.refreshers.add(() -> {
+            shown[0] = ask("(when)", "condition", condition, shown[0]); // a failing condition keeps its last answer
+            group.t_(shown[0]);
+        });
         return group;
     }
 
     /** Reads every row's value and every condition of this block again, after a change from outside its rows. */
     public static void refresh(BlockContext context) {
         for (Runnable refresher : context.refreshers) {
-            refresher.run();
+            run("(block)", "refresh", refresher);
         }
     }
 
@@ -205,7 +242,7 @@ public final class Rows {
         dAa button = dAa.hbP(label); // as Bitwig's Inspector buttons
         button.a_(kn.cfM());
         button.MRY(w3.MRY);
-        button.Hnt(onClick);
+        button.Hnt(() -> run(label, "click", onClick));
         return button;
     }
 
@@ -218,12 +255,12 @@ public final class Rows {
         button.a_(kn.cfM());
         button.MRY(w3.MRY);
         button.Hnt(() -> {
-            if (enabled.getAsBoolean()) {
-                onClick.run();
+            if (ask(label, "enabled", enabled, false)) {
+                run(label, "click", onClick);
             }
         });
         button.nOs().setBoolValue(enabled.getAsBoolean()); // the widget's enabled property
-        context.refreshers.add(() -> button.nOs().setBoolValue(enabled.getAsBoolean()));
+        context.refreshers.add(() -> button.nOs().setBoolValue(ask(label, "enabled", enabled, true)));
         return button;
     }
 
@@ -234,7 +271,7 @@ public final class Rows {
      * gives the text the whole row.
      */
     public static Object text(BlockContext context, String label, Supplier<String> text) {
-        TextValue value = new TextValue(context, text);
+        TextValue value = new TextValue(context, label == null ? "(text)" : label, text);
         dve shown = aLZ.cfM((LJt) value); // Bitwig's Inspector text, following the value
         context.refreshers.add(value::changed);
         if (label == null) {
@@ -248,18 +285,25 @@ public final class Rows {
     private abstract static class Value implements rMe {
         private final CopyOnWriteArrayList<foz> listeners = new CopyOnWriteArrayList<>();
         private final BlockContext context;
+        final String label;
         private Object shown;
         BooleanSupplier enabled = () -> true; // a greyed-out row takes no change, from the widget or a double-click
 
-        Value(BlockContext context) {
+        Value(BlockContext context, String label) {
             this.context = context;
+            this.label = label;
+        }
+
+        /** Whether a change is taken now; a failing condition refuses it. */
+        boolean takesChange() {
+            return ask(label, "enabled", enabled, false);
         }
 
         /** The user changed it: the block's rows and conditions may depend on it. */
         void changedByUser() {
             refresh(context);
             for (Runnable listener : context.userChanges) {
-                listener.run();
+                run(label, "onUserChange listener", listener);
             }
         }
 
@@ -306,11 +350,21 @@ public final class Rows {
         final IntSupplier get;
         final IntConsumer set;
 
-        OptionValue(BlockContext context, String[] options, IntSupplier get, IntConsumer set) {
-            super(context);
+        OptionValue(BlockContext context, String label, String[] options, IntSupplier get, IntConsumer set) {
+            super(context, label);
             this.options = options;
             this.get = get;
             this.set = set;
+        }
+
+        /** The chosen position, or -1 when the getter fails. */
+        private int read() {
+            try {
+                return get.getAsInt();
+            } catch (Throwable t) {
+                failed(label, "getter", t);
+                return -1;
+            }
         }
 
         @Override
@@ -319,19 +373,19 @@ public final class Rows {
             if (now.length == 0) {
                 return ""; // a dropdown given no options shows nothing, rather than failing each time it is drawn
             }
-            int i = get.getAsInt();
+            int i = read();
             return i >= 0 && i < now.length ? now[i] : now[0];
         }
 
         @Override
         public void setValue(Object next) {
-            if (!enabled.getAsBoolean()) {
+            if (!takesChange()) {
                 changed(); // shows its value again
                 return;
             }
             int i = List.of(options).indexOf(next);
-            if (i >= 0 && i != get.getAsInt()) {
-                set.accept(i);
+            if (i >= 0 && i != read()) {
+                run(label, "setter", () -> set.accept(i));
             }
             changed();
             changedByUser();
@@ -342,15 +396,20 @@ public final class Rows {
     private static final class TextValue extends Value implements LJt {
         final Supplier<String> text;
 
-        TextValue(BlockContext context, Supplier<String> text) {
-            super(context);
+        TextValue(BlockContext context, String label, Supplier<String> text) {
+            super(context, label);
             this.text = text;
         }
 
         @Override
         public Object getValue() {
-            String now = text.get();
-            return now == null ? "" : now;
+            try {
+                String now = text.get();
+                return now == null ? "" : now;
+            } catch (Throwable t) {
+                failed(label, "text", t);
+                return "";
+            }
         }
 
         @Override
@@ -369,17 +428,24 @@ public final class Rows {
         final int min, max;
         final DoubleSupplier get;
         final DoubleConsumer set;
+        private volatile int last; // the last value read, shown while the getter fails
 
-        WholeValue(BlockContext context, int min, int max, DoubleSupplier get, DoubleConsumer set) {
-            super(context);
+        WholeValue(BlockContext context, String label, int min, int max, DoubleSupplier get, DoubleConsumer set) {
+            super(context, label);
             this.min = min;
             this.max = max;
             this.get = get;
             this.set = set;
+            this.last = min;
         }
 
         private int read() {
-            return fit(get.getAsDouble());
+            try {
+                last = fit(get.getAsDouble());
+            } catch (Throwable t) {
+                failed(label, "getter", t);
+            }
+            return last;
         }
 
         private int fit(double value) {
@@ -440,13 +506,13 @@ public final class Rows {
 
         @Override
         public void setDoubleValue(double next) {
-            if (!enabled.getAsBoolean()) {
+            if (!takesChange()) {
                 changed(); // shows its value again
                 return;
             }
             int value = fit(next);
             if (value != read()) {
-                set.accept(value);
+                run(label, "setter", () -> set.accept(value));
             }
             changed();
             changedByUser();

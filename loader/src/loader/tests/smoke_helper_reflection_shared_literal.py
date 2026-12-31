@@ -16,11 +16,11 @@ with tempfile.TemporaryDirectory() as d:
  run('javac','-d',t/'classes',t/'old/One.java',t/'old/Two.java',t/'Probe.java')
  with zipfile.ZipFile(t/'helper.jar','w') as z:z.write(t/'classes/Probe.class','Probe.class')
  (t/'map.tsv').write_text('C\told/One\tnew/One\nC\told/Two\tnew/Two\nM\told/One\toldName\t()V\tnew/One\tmethodA\t()V\nM\told/Two\toldName\t()V\tnew/Two\tmethodB\t()V\n')
- text=run('java','-jar',ROOT/'loader/tools/bitwig-helper-remapper.jar',t/'helper.jar',t/'translated.jar',t/'map.tsv',t/'overrides.tsv',t/'report.txt')
+ text=run('java','-jar',ROOT/'loader/tools/patchbay-helper-remapper.jar',t/'helper.jar',t/'translated.jar',t/'map.tsv',t/'overrides.tsv',t/'report.txt')
  assert 'runtime_reflection_bridge_calls=4' in text,text
  assert 'reflection_preflight_status=BRIDGE_INSTALLED' in text,text
  assert 'warnings=0' in text,text
  asm=run('javap','-c','-p','-classpath',t/'translated.jar','Probe')
  assert 'String oldName' in asm and 'String methodA' not in asm and 'String methodB' not in asm,asm
  assert 'String old.One' in asm and 'String old.Two' in asm and '.getMethod:' in asm,asm
- print('PASS: shared oldName unchanged; BML runtime bridge owns owner-aware resolution')
+ print('PASS: shared oldName unchanged; Patchbay runtime bridge owns owner-aware resolution')

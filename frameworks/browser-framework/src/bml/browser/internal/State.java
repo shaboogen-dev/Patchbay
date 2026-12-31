@@ -14,9 +14,11 @@ import bml.browser.Features;
 import bml.browser.Scope;
 
 /**
- * The features: the stored values (kept in the framework's settings, set through the deprecated
- * {@code Features.set}), the mods' holds over them ({@code Browser.hide}: in memory only, a feature
- * is off while any loaded mod holds it), and the active view's claims on top ({@link Views}).
+ * The features: each feature's default, the mods' holds over it ({@code Browser.hide}: in memory
+ * only, a feature is off while any loaded mod holds it), and the active view's claims on top
+ * ({@link Views}). The framework's own part options ({@link Parts}) hold features off as a mod
+ * does. No feature value is stored: the framework's settings keep the chosen view, the results
+ * slot's launch marker and the part options.
  */
 public final class State implements Features {
     static final String FRAMEWORK = "browser-framework";
@@ -55,26 +57,6 @@ public final class State implements Features {
     }
 
     @Override
-    public boolean userValue(Feature feature, Scope scope) {
-        if (feature.perBrowser() && scope == Scope.BOTH) {
-            return read(feature, Scope.SIDE) && read(feature, Scope.POPUP);
-        }
-        return read(feature, feature.perBrowser() ? scope : Scope.SIDE);
-    }
-
-    @Override
-    public boolean set(Feature feature, Scope scope, boolean on) {
-        String claimant = controlledBy(feature, scope);
-        if (claimant != null) {
-            LOG.log(feature.id() + " is controlled by the view " + claimant + "; the change was refused");
-            return false;
-        }
-        for (Scope browser : browsers(feature, scope)) write(key(feature, browser), on);
-        changed();
-        return true;
-    }
-
-    @Override
     public String controlledBy(Feature feature, Scope scope) {
         for (Scope browser : browsers(feature, scope)) {
             String claimant = Views.claimant(feature, browser);
@@ -88,12 +70,12 @@ public final class State implements Features {
         if (listener != null) listeners.add(listener);
     }
 
-    /** The value in one browser: the active view's claim, else off while a mod holds it, else the stored value. */
+    /** The value in one browser: the active view's claim, else off while a mod holds it, else the default. */
     private boolean effective(Feature feature, Scope browser) {
         Boolean claim = Views.claim(feature, browser);
         if (claim != null) return claim;
         if (held(key(feature, browser))) return false;
-        return read(feature, browser);
+        return feature.defaultOn();
     }
 
     private boolean held(String key) {
@@ -142,12 +124,31 @@ public final class State implements Features {
         return feature.id() + "." + (browser == Scope.POPUP ? "popup" : "side");
     }
 
-    private static boolean read(Feature feature, Scope browser) {
-        return STORE.getBoolean(key(feature, browser), feature.defaultOn());
+    /**
+     * Removes what earlier versions stored and this one no longer reads: each feature's value (the
+     * plain switches of 0.2 and earlier, set through the removed {@code Features.set}) and the old
+     * settings format marker. Runs once every provider has declared, so a mod that takes the old
+     * values over ({@link Parts}) has read them first. Nothing happens once they are gone.
+     */
+    static void removeOldValues() {
+        List<String> keys = new ArrayList<>();
+        for (Feature feature : Feature.values()) {
+            keys.add(key(feature, Scope.SIDE));
+            if (feature.perBrowser()) keys.add(key(feature, Scope.POPUP));
+        }
+        keys.add("format");
+        int removed = 0;
+        for (String key : keys) {
+            if (STORE.get(key, null) == null) continue;
+            STORE.remove(key);
+            removed++;
+        }
+        if (removed > 0) LOG.log("removed " + removed + " value(s) that earlier versions stored (the old plain switches)");
     }
 
-    private static void write(String key, boolean on) {
-        STORE.putBoolean(key, on);
+    /** The framework's settings: the chosen view, the launch marker and the parts' options ({@link Parts}). */
+    static Settings store() {
+        return STORE;
     }
 
     static String readString(String key) {

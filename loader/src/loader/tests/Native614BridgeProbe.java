@@ -1,6 +1,6 @@
 import java.lang.reflect.Method;
 
-/** Exercise BML's generated adapter against unmodified Bitwig 6.1.4 classes. */
+/** Exercise Patchbay's generated adapter against unmodified Bitwig 6.1.4 classes. */
 public class Native614BridgeProbe {
     public static void main(String[] args) throws Exception {
         String bridgeName = args[0];

@@ -2,17 +2,12 @@
 """Synthetic overlapping REPLACE_INVOKE regression; no vendor jars or private mods."""
 import hashlib,json,os,shutil,tempfile
 from pathlib import Path
-from smoke_java_preparer import SRC,command,dump
+from smoke_java_preparer import command,dump,install,bitwig,builds
 
 def main():
  with tempfile.TemporaryDirectory(prefix='bml-invoke-compose-') as d:
-  t=Path(d);root=t/'bml';ldr=root/'loader';mods=root/'mods';mods.mkdir(parents=True)
-  shutil.copytree(SRC/'loader',ldr,ignore=shutil.ignore_patterns('build','mod-runtime','tests','build-invoke'))
-  bin=t/'bitwig/bin';bin.mkdir(parents=True)
-  jre=t/'bitwig/jre/bin';jre.mkdir(parents=True)
-  java=shutil.which('java');assert java
-  if os.name=='nt':shutil.copy2(java,jre/'java.exe')
-  else:(jre/'java').symlink_to(java)
+  t=Path(d);root,ldr,mods=install(t)
+  bin=bitwig(t)
   source=t/'source/example';source.mkdir(parents=True)
   (source/'Page.java').write_text('''package example;
 public final class Page {
@@ -21,7 +16,7 @@ public final class Page {
 }''')
   command(['javac','-d',t/'classes',source/'Page.java'])
   command(['jar','cf',bin/'bitwig.jar','-C',t/'classes','.'])
-  builds=ldr/'compatibility/builds.json';data=json.loads(builds.read_text());data['builds'][next(i for i,b in enumerate(data['builds']) if b['build_key']=='windows-6.1.3')]['bitwig_jar_sha256']=hashlib.sha256((bin/'bitwig.jar').read_bytes()).hexdigest();dump(builds,data)
+  builds(ldr,bin/'bitwig.jar')
   # Real source/signatures of Device Window Helper and Plugin Undo are not provided.
   # This fixture reproduces their collision *shape*, not those actual mod behaviours.
   helper=t/'helper';(helper/'demo').mkdir(parents=True)
@@ -36,7 +31,7 @@ public final class Page {
   command(['javac','-d',t/'bridges',*(helper/'demo').glob('*.java')])
   def manifest(name):
    className={'first':'FirstBridge','second':'SecondBridge'}[name]
-   return {'manifest_version':2,'mod':{'id':name,'name':name,'version':'1.0','author':'BML','description':'Synthetic collision fixture'},
+   return {'manifest_version':2,'mod':{'id':name,'name':name,'version':'1.0','author':'Patchbay','description':'Synthetic collision fixture'},
     'built_against':{'bitwig_version':'6.1.3','platform':'windows','architecture':'x64'},
     'helper':{'jar':'helper.jar','class':'demo.'+className},
     'targets':{
@@ -50,7 +45,7 @@ public final class Page {
    folder=mods/name;folder.mkdir()
    command(['jar','cf',folder/'helper.jar','-C',t/'bridges','demo/'+{'first':'FirstBridge','second':'SecondBridge'}[name]+'.class'])
    dump(folder/'mod.json',manifest(name))
-  cmd=['java','-cp',ldr/'app/bml-control.jar','dev.bitwigre.bml.JavaPreparer',
+  cmd=['java','-cp',ldr/'app/patchbay.jar','patchbay.loader.JavaPreparer',
        '--loader-root',ldr,'--bitwig-bin',bin,'--mods-root',mods]
   r=command(cmd);assert 'PREPARE_OK' in r.stdout and 'transforms=2' in r.stdout,r.stdout
   rt=ldr/'mod-runtime'
@@ -115,7 +110,7 @@ public final class Page {
   }''')
   command(['javac','--release','21','-d',real/'classes',*(real.glob('*.java'))])
   command(['jar','cf',real/'stock.jar','-C',real/'classes','.'])
-  replacer=ldr/'tools/bitwig-invoke-replacer.jar'
+  replacer=ldr/'tools/patchbay-invoke-replacer.jar'
   output=real/'overlay/cHD.class'
   q=command(['java','-jar',replacer,'chain-jar',real/'stock.jar','cHD',output,'qHi','()Ldvm;',
      'INVOKESTATIC','cHD','vhT','(Ljava/lang/String;Ldvm;)Ldvm;','1',

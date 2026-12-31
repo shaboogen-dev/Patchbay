@@ -1,0 +1,21 @@
+component widget_demo
+{
+   // A phase from 0 to 1 that repeats RATE times a second, for the widget's observer. No audio.
+   // Each process call is one frame of four samples.
+
+   value_inport i32 rate;
+
+   audio_outport f32 phaseOut;
+
+   f32 phase = 0;
+
+   process
+   {
+      phase = phase + rate.f32 * 4.0 / EC.samplerate.f32;
+      if (phase >= 1.0)
+      {
+         phase = phase - 1.0;
+      }
+      phaseOut = phase;
+   }
+}

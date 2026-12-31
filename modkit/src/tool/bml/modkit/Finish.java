@@ -30,11 +30,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -50,6 +52,7 @@ final class Finish {
     private static final String API = "Lbml/api/";
     private static final String HOOK = "Lbml/api/Hook;";
     private static final String ADD_FIELD = "Lbml/api/AddField;";
+    private static final String FOR_VERSIONS = "Lbml/api/ForVersions;";
     private static final Map<String, String> TRANSFORMS = Map.of(
             "ENTRY", "INSERT_AT_ENTRY",
             "BEFORE_RETURN", "INSERT_BEFORE_FINAL_RETURN",
@@ -71,6 +74,14 @@ final class Finish {
     private final Map<Map<String, Object>, Integer> sourceOccurrence = new IdentityHashMap<>();
     private final TreeSet<String> hookClasses = new TreeSet<>();
     private final TreeMap<String, Map<String, Object>> access = new TreeMap<>();
+    /** For each non-public member in {@link #access}: the @ForVersions ranges of the classes using it ("" unmarked). */
+    private final Map<String, TreeSet<String>> accessRanges = new java.util.HashMap<>();
+    /** @ForVersions classes: class (dotted) -> range. */
+    private final TreeMap<String, Map<String, Object>> versionClasses = new TreeMap<>();
+    /** Each hook's @ForVersions range, "" when it has none ("from|before" otherwise). */
+    private final Map<Map<String, Object>, String> hookRange = new IdentityHashMap<>();
+    /** The range of the hook being read, for {@link #replaceCall}. */
+    private String currentRange = "";
 
     private Finish(Ref ref) {
         this.ref = ref;
@@ -99,17 +110,79 @@ final class Finish {
             doc.put("hook_classes", new ArrayList<>(f.hookClasses));
             doc.put("hooks", f.hooks);
             doc.put("fields", f.fields);
-            doc.put("access", new ArrayList<>(f.access.values()));
+            List<Map<String, Object>> access = new ArrayList<>();
+            for (var e : f.access.entrySet()) {
+                // A member only @ForVersions classes of one range use is needed only on those versions.
+                TreeSet<String> ranges = f.accessRanges.getOrDefault(e.getKey(), new TreeSet<>());
+                Map<String, Object> a = new LinkedHashMap<>(e.getValue());
+                if (ranges.size() == 1 && !ranges.first().isEmpty()) a.put("bitwig_versions", rangeJson(ranges.first()));
+                access.add(a);
+            }
+            doc.put("access", access);
+            if (!f.versionClasses.isEmpty()) doc.put("version_classes", f.versionClasses);
             Files.writeString(hooksJson, Json.write(doc) + "\n", StandardCharsets.UTF_8);
-            System.out.println("MODKIT_FINISH_OK hooks=" + f.hooks.size() + (f.fields.isEmpty() ? "" : " fields=" + f.fields.size()) + " non_public=" + f.access.size()
+            long versioned = f.hookRange.values().stream().filter(r -> !r.isEmpty()).count();
+            System.out.println("MODKIT_FINISH_OK hooks=" + f.hooks.size() + (versioned == 0 ? "" : " for_versions=" + versioned)
+                    + (f.versionClasses.isEmpty() ? "" : " version_classes=" + f.versionClasses.size())
+                    + (f.fields.isEmpty() ? "" : " fields=" + f.fields.size()) + " non_public=" + f.access.size()
                     + " classes_rewritten=" + rewritten.size());
             return true;
         }
     }
 
-    private byte[] process(byte[] bytes) throws IOException {
+    /**
+     * The compile jar shows Bitwig's private methods as public, so javac takes a private method for one that a
+     * mod class inherits, overrides or implements, and adds a bridge to the mod class that calls it (seen on
+     * Add Automation Points: {@code Object ELS()} calling {@code dND.ELS()dyL}, which resolves to private
+     * {@code dNN.ELS}). In Bitwig a private method takes no part in dispatch, so no such bridge would exist; and
+     * opening the private method for it would make the bridge a real override. These bridges are removed, and
+     * what only they use isn't opened. A bridge is one of them when its own call is to a Bitwig method of the
+     * same name that the real jar declares private. Returns the class without them (pool kept, so no other
+     * method changes), and fills {@code bridgeOnlyRefs} with the refs nothing else in the class calls.
+     */
+    private byte[] dropCompileJarBridges(byte[] bytes, java.util.Set<String> bridgeOnlyRefs) {
+        ClassModel cm = ClassFile.of().parse(bytes);
+        java.util.Set<String> drop = new java.util.HashSet<>(), dropped = new java.util.HashSet<>(), kept = new java.util.HashSet<>();
+        for (MethodModel m : cm.methods()) {
+            boolean bridge = (m.flags().flagsMask() & ClassFile.ACC_BRIDGE) != 0;
+            java.util.Set<String> calls = new java.util.HashSet<>();
+            boolean artifact = false;
+            for (CodeElement e : m.code().map(c -> c.elementList()).orElse(List.of())) {
+                if (!(e instanceof InvokeInstruction i)) continue;
+                String owner = Names.fromObf(i.owner().asInternalName()), name = i.name().stringValue(), desc = Names.fromObf(i.type().stringValue());
+                calls.add(owner + "." + name + desc);
+                if (bridge && name.equals(m.methodName().stringValue()) && !owner.startsWith("[") && ref.isBitwig(owner)) {
+                    Optional<Ref.Member> r = ref.method(owner, name, desc);
+                    if (r.isPresent() && (r.get().flags() & ClassFile.ACC_PRIVATE) != 0) artifact = true;
+                }
+            }
+            if (artifact) {
+                drop.add(m.methodName().stringValue() + m.methodType().stringValue());
+                dropped.addAll(calls);
+            } else {
+                kept.addAll(calls);
+            }
+        }
+        if (drop.isEmpty()) return bytes;
+        dropped.removeAll(kept);
+        bridgeOnlyRefs.addAll(dropped);
+        System.out.println("MODKIT_BRIDGE_REMOVED " + dot(cm.thisClass().asInternalName()) + " " + new TreeSet<>(drop)
+                + " (javac's bridges for Bitwig methods that are private)");
+        return ClassFile.of().transformClass(cm, ClassTransform.dropping(e -> e instanceof MethodModel mm
+                && drop.contains(mm.methodName().stringValue() + mm.methodType().stringValue())));
+    }
+
+    private byte[] process(byte[] original) throws IOException {
+        java.util.Set<String> bridgeOnlyRefs = new java.util.HashSet<>();
+        byte[] bytes = dropCompileJarBridges(original, bridgeOnlyRefs);
         ClassModel cm = ClassFile.of().parse(bytes);
         String cls = cm.thisClass().asInternalName();
+        String classRange = "";
+        for (Annotation a : kitAnnotations(cm))
+            if (a.className().equalsString(FOR_VERSIONS)) {
+                classRange = range(a, dot(cls) + " (@ForVersions)");
+                if (!classRange.isEmpty()) versionClasses.put(dot(cls), rangeJson(classRange));
+            }
         boolean hasApi = false;
         boolean hasObf = false;
         for (PoolEntry e : cm.constantPool()) {
@@ -122,14 +195,26 @@ final class Finish {
                 errors.add(dot(cls) + ": the string \"" + s.stringValue() + "\" names bitwig.obf, which exists only at "
                         + "compile time; use Bitwig's own name in strings");
             }
-            noteAccess(cls, e);
+            if (e instanceof MemberRefEntry m && bridgeOnlyRefs.contains(Names.fromObf(m.owner().asInternalName()) + "."
+                    + m.name().stringValue() + Names.fromObf(m.type().stringValue()))) continue;  // only a removed bridge used it
+            noteAccess(cls, e, classRange);
         }
         for (MethodModel m : cm.methods()) {
             Optional<Annotation> hook = kitAnnotations(m).stream().filter(a -> a.className().equalsString(HOOK)).findFirst();
-            if (hook.isPresent()) hook(cm, m, hook.get());
+            Optional<Annotation> versions = kitAnnotations(m).stream().filter(a -> a.className().equalsString(FOR_VERSIONS)).findFirst();
+            if (versions.isPresent() && hook.isEmpty())
+                errors.add(dot(cls) + "." + m.methodName().stringValue() + ": @ForVersions goes on a @Hook method or on a class of the mod's code");
+            if (hook.isPresent()) {
+                if (!classRange.isEmpty())
+                    errors.add(dot(cls) + "." + m.methodName().stringValue() + ": a @Hook can't be in a @ForVersions class; put @ForVersions on the hook method");
+                currentRange = versions.map(a -> range(a, dot(cls) + "." + m.methodName().stringValue() + " (@ForVersions)")).orElse("");
+                hook(cm, m, hook.get());
+                currentRange = "";
+            }
         }
         for (FieldModel f : cm.fields())
             kitAnnotations(f).stream().filter(a -> a.className().equalsString(ADD_FIELD)).findFirst().ifPresent(a -> addField(cm, f, a));
+        noteOverrides(cm, classRange);
         byte[] out = bytes;
         if (hasApi) out = stripAnnotations(bytes, cm);
         if (hasObf) out = renameUtf8(out);
@@ -202,8 +287,8 @@ final class Finish {
                         errors.add(where + ": must return void");
                 }
                 case "WRAP_RETURN" -> {
-                    if (tt.returnType().isPrimitive() || tt.returnType().isArray())
-                        errors.add(where + ": WRAP_RETURN needs a method that returns an object; " + spec + " returns " + pretty(tt.returnType()));
+                    if (tt.returnType().isPrimitive())
+                        errors.add(where + ": WRAP_RETURN needs a method that returns an object or an array; " + spec + " returns " + pretty(tt.returnType()));
                     else if (hookType.parameterCount() == 0 || !has(params.get(0), "Return"))
                         errors.add(where + ": the first parameter must be marked @Return");
                     else {
@@ -225,10 +310,81 @@ final class Finish {
                 errors.add(where + ": allReturns can't hook a constructor or static initializer");
             else h.put("returns", "all");
         }
+        List<String> throwing = throwing(where, at, v);
+        if (!throwing.isEmpty()) h.put("throwing", throwing);
+        lintThrows(where, at, m, throwing);
         if (errors.size() > before) return;
         h.put("bridge", ordered("method", m.methodName().stringValue(), "descriptor", hookType.descriptorString(), "args", args));
+        if (!currentRange.isEmpty()) h.put("bitwig_versions", rangeJson(currentRange));
+        hookRange.put(h, currentRange);
         hooks.add(h);
         hookClasses.add(dot(helper.thisClass().asInternalName()));
+    }
+
+    /**
+     * {@code @Hook(throwing = ...)}: the exceptions the loader's guard passes on to Bitwig, as dotted names.
+     * Only where the hook runs before Bitwig does the work, and only JDK or Bitwig exceptions, the types
+     * Bitwig's own callers can catch.
+     */
+    private List<String> throwing(String where, String at, Map<String, AnnotationValue> v) {
+        if (!v.containsKey("throwing")) return List.of();
+        List<String> out = new ArrayList<>();
+        for (AnnotationValue e : ((AnnotationValue.OfArray) v.get("throwing")).values()) {
+            String type = Names.fromObf(Names.internal(((AnnotationValue.OfClass) e).classSymbol()));
+            if (!type.startsWith("java/") && !type.startsWith("javax/") && !ref.isBitwig(type)) {
+                errors.add(where + ": throwing names " + dot(type) + "; name a JDK or Bitwig exception, the type Bitwig's caller catches "
+                        + "(a mod's own exception that extends it is covered)");
+                continue;
+            }
+            if (ref.find(type).isEmpty() || !ref.assignable(ClassDesc.ofInternalName(type), ClassDesc.of("java.lang.Exception"))) {
+                errors.add(where + ": throwing names " + dot(type) + ", which is not an Exception");
+                continue;
+            }
+            if (!out.contains(dot(type))) out.add(dot(type));
+        }
+        if (!out.isEmpty() && !Set.of("ENTRY", "REPLACE_CALL", "OVERRIDE_INSTEAD").contains(at))
+            errors.add(where + ": throwing applies to ENTRY, REPLACE_CALL and OVERRIDE_INSTEAD only; at " + at
+                    + " Bitwig has already done the work, so there is nothing left to stop");
+        return out;
+    }
+
+    /**
+     * Warns about a hook that throws without declaring {@code throwing}: a {@code throws} clause, or a
+     * {@code throw new ...} outside any {@code try} in the hook. The loader's guard catches such an exception
+     * and lets Bitwig carry on, so the throw stops nothing.
+     */
+    private void lintThrows(String where, String at, MethodModel m, List<String> throwing) {
+        if (!throwing.isEmpty()) return;
+        List<String> why = new ArrayList<>();
+        m.findAttribute(Attributes.exceptions()).ifPresent(x -> {
+            if (!x.exceptions().isEmpty())
+                why.add("declares throws " + x.exceptions().stream().map(c -> dot(Names.fromObf(c.asInternalName()))).collect(Collectors.joining(", ")));
+        });
+        m.code().ifPresent(code -> {
+            java.util.Set<java.lang.classfile.Label> starts = new java.util.HashSet<>(), ends = new java.util.HashSet<>();
+            for (var c : code.exceptionHandlers()) {
+                starts.add(c.tryStart());
+                ends.add(c.tryEnd());
+            }
+            int open = 0;
+            String lastInit = null;
+            for (CodeElement e : code) {
+                if (e instanceof java.lang.classfile.instruction.LabelTarget lt) {
+                    if (ends.contains(lt.label())) open = Math.max(0, open - (int) code.exceptionHandlers().stream().filter(c -> c.tryEnd().equals(lt.label())).count());
+                    if (starts.contains(lt.label())) open += (int) code.exceptionHandlers().stream().filter(c -> c.tryStart().equals(lt.label())).count();
+                    continue;
+                }
+                if (!(e instanceof java.lang.classfile.Instruction ins)) continue;
+                if (ins.opcode() == java.lang.classfile.Opcode.ATHROW && lastInit != null && open == 0) why.add("throws " + lastInit + " outside a try");
+                lastInit = ins instanceof InvokeInstruction ii && ii.name().equalsString("<init>") ? dot(Names.fromObf(ii.owner().asInternalName())) : null;
+            }
+        });
+        if (why.isEmpty()) return;
+        String fix = Set.of("ENTRY", "REPLACE_CALL", "OVERRIDE_INSTEAD").contains(at)
+                ? "To stop Bitwig, declare the exception with @Hook(throwing = ...); otherwise catch it in the hook"
+                : "At " + at + " Bitwig has already done the work: catch it in the hook, or return a value Bitwig handles";
+        System.out.println("MODKIT_WARNING " + where + ": " + String.join("; ", why.stream().distinct().toList())
+                + ". Patchbay catches what a hook throws and lets Bitwig carry on, so this throw stops nothing. " + fix + ".");
     }
 
     /** One @AddField. The loader decides at Load on the running build; this reports the same early, on the build's own jar. */
@@ -253,7 +409,7 @@ final class Finish {
         for (ClassModel s : ref.hierarchy(owner)) {
             String n = s.thisClass().asInternalName();
             if (n.equals("java/io/Serializable") || n.equals("java/lang/Record") || n.equals("java/lang/Enum"))
-                errors.add(where + ": " + dot(owner) + " is a " + n.substring(n.lastIndexOf('/') + 1) + "; BML can't add a field to it");
+                errors.add(where + ": " + dot(owner) + " is a " + n.substring(n.lastIndexOf('/') + 1) + "; Patchbay can't add a field to it");
             if (s.fields().stream().anyMatch(x -> x.fieldName().equalsString(name))) errors.add(where + ": " + dot(n) + " already declares a field of that name");
         }
         String desc = Names.fromObf(((AnnotationValue.OfClass) v.get("type")).classSymbol().descriptorString());
@@ -341,11 +497,21 @@ final class Finish {
         // mod's earlier hooks, which took the calls they replaced. So the manifest names the call by its
         // position among the calls still there: the source occurrence minus the earlier hooks on the same
         // called method (owner, name and descriptor) whose source occurrence is lower.
+        // @ForVersions alternatives (ranges that don't overlap) never apply together, so they don't count
+        // for each other; hooks that may apply together must be for the same versions, or the count
+        // would differ between versions.
         int emitted = occurrence;
         for (Map<String, Object> other : hooks) {
             Map<?, ?> m = other.get("transform").equals("REPLACE_INVOKE") ? (Map<?, ?>) other.get("match") : null;
             if (m == null || !other.get("target").equals(h.get("target")) || !m.get("owner").equals(owner)
                     || !m.get("name").equals(name) || !m.get("descriptor").equals(callDesc)) continue;
+            String otherRange = hookRange.getOrDefault(other, "");
+            if (disjoint(otherRange, currentRange)) continue;
+            if (!otherRange.equals(currentRange)) {
+                errors.add(where + ": another REPLACE_CALL hook on " + name + " here is for " + describe(otherRange) + " and this one for "
+                        + describe(currentRange) + "; hooks on the same call need the same @ForVersions, or ranges that don't overlap");
+                return;
+            }
             int earlier = sourceOccurrence.get(other);
             if (earlier == occurrence) {
                 errors.add(where + ": occurrence " + occurrence + " of " + name + " is already replaced by another hook");
@@ -440,6 +606,46 @@ final class Finish {
 
     // ---- non-public Bitwig members the code uses ----------------------------------------------
 
+    private void noteAccess(String cls, PoolEntry e, String classRange) {
+        lastAccessKey = null;
+        noteAccess(cls, e);
+        if (lastAccessKey != null) accessRanges.computeIfAbsent(lastAccessKey, x -> new TreeSet<>()).add(classRange);
+    }
+
+    /**
+     * Package-private Bitwig methods the class overrides. The JVM lets a class override a package-private method only
+     * from the same runtime package, so an override from the mod's own package is silently ignored and Bitwig's method
+     * runs instead (the compile jar shows the method as public, so javac accepts the override). Listing the method under
+     * {@code opens} makes it public in the prepared runtime, and the override then applies from any package.
+     */
+    private void noteOverrides(ClassModel cm, String classRange) {
+        String sup = cm.superclass().map(s -> Names.fromObf(s.asInternalName())).orElse(null);
+        if (sup == null || !ref.isBitwig(sup)) return;
+        String pkg = packageOf(cm.thisClass().asInternalName());
+        for (MethodModel m : cm.methods()) {
+            String name = m.methodName().stringValue();
+            if (name.startsWith("<") || (m.flags().flagsMask() & (ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC)) != 0) continue;
+            String desc = Names.fromObf(m.methodType().stringValue());
+            Optional<Ref.Member> r = ref.method(sup, name, desc);
+            if (r.isEmpty()) continue;
+            int flags = r.get().flags();
+            if ((flags & (ClassFile.ACC_PUBLIC | ClassFile.ACC_PROTECTED | ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC)) != 0) continue;
+            String decl = r.get().owner().thisClass().asInternalName();
+            if (packageOf(decl).equals(pkg)) continue;
+            String key = "M " + decl + " " + name + " " + desc;
+            access.putIfAbsent(key, ordered("kind", "method", "owner", decl, "name", name, "descriptor", desc));
+            accessRanges.computeIfAbsent(key, x -> new TreeSet<>()).add(classRange);
+        }
+    }
+
+    private static String packageOf(String internal) {
+        int i = internal.lastIndexOf('/');
+        return i < 0 ? "" : internal.substring(0, i);
+    }
+
+    /** The access key {@link #noteAccess(String, PoolEntry)} last met, new or not. */
+    private String lastAccessKey;
+
     private void noteAccess(String cls, PoolEntry e) {
         if (e instanceof ClassEntry c) {
             String n = Names.fromObf(c.asInternalName());
@@ -447,8 +653,10 @@ final class Finish {
             if (n.startsWith("L")) n = n.substring(1, n.length() - 1);
             if (n.length() > 1 && ref.isBitwig(n)) {
                 ClassModel cm = ref.find(n).orElseThrow();
-                if ((cm.flags().flagsMask() & ClassFile.ACC_PUBLIC) == 0)
+                if ((cm.flags().flagsMask() & ClassFile.ACC_PUBLIC) == 0) {
                     access.putIfAbsent("C " + n, ordered("kind", "class", "class", n));
+                    lastAccessKey = "C " + n;
+                }
             }
         } else if (e instanceof MemberRefEntry m) {
             String owner = Names.fromObf(m.owner().asInternalName());
@@ -463,13 +671,90 @@ final class Finish {
             }
             if ((r.get().flags() & ClassFile.ACC_PUBLIC) == 0) {
                 String decl = r.get().owner().thisClass().asInternalName();
-                access.putIfAbsent((field ? "F " : "M ") + decl + " " + name + " " + desc,
+                lastAccessKey = (field ? "F " : "M ") + decl + " " + name + " " + desc;
+                access.putIfAbsent(lastAccessKey,
                         ordered("kind", field ? "field" : "method", "owner", decl, "name", name, "descriptor", desc));
             }
         }
     }
 
+    // ---- @ForVersions ranges: "from|before", each end possibly empty; "" is every version ----------
+
+    /** The range an @ForVersions annotation gives, checked like the loader checks the manifest's. */
+    private String range(Annotation a, String where) {
+        String from = "", before = "";
+        for (var e : a.elements()) {
+            String v = ((AnnotationValue.OfString) e.value()).stringValue().trim();
+            if (e.name().equalsString("from")) from = v;
+            else if (e.name().equalsString("before")) before = v;
+        }
+        if (from.isEmpty() && before.isEmpty()) {
+            errors.add(where + ": give from, before or both");
+            return "";
+        }
+        for (String v : new String[]{from, before})
+            if (!v.isEmpty() && !v.matches("[0-9]{1,4}(\\.[0-9]{1,4}){0,3}(-(a|b|rc)[0-9]{1,4})?")) {
+                errors.add(where + ": \"" + v + "\" isn't a Bitwig version like 6.1, 6.0.11 or 6.2-b1");
+                return "";
+            }
+        if (!from.isEmpty() && !before.isEmpty() && compareVersions(from, before) >= 0) {
+            errors.add(where + ": from " + from + " before " + before + " includes no version");
+            return "";
+        }
+        return from + "|" + before;
+    }
+
+    private static Map<String, Object> rangeJson(String range) {
+        String[] r = range.split("\\|", -1);
+        Map<String, Object> m = new LinkedHashMap<>();
+        if (!r[0].isEmpty()) m.put("from", r[0]);
+        if (!r[1].isEmpty()) m.put("before", r[1]);
+        return m;
+    }
+
+    private static String describe(String range) {
+        if (range.isEmpty()) return "every version";
+        String[] r = range.split("\\|", -1);
+        return r[0].isEmpty() ? "before " + r[1] : r[1].isEmpty() ? "from " + r[0] : "from " + r[0] + " before " + r[1];
+    }
+
+    /** Whether no version is in both ranges. */
+    static boolean disjoint(String a, String b) {
+        if (a.isEmpty() || b.isEmpty()) return false;
+        String[] x = a.split("\\|", -1), y = b.split("\\|", -1);
+        return (!x[1].isEmpty() && !y[0].isEmpty() && compareVersions(x[1], y[0]) <= 0)
+                || (!y[1].isEmpty() && !x[0].isEmpty() && compareVersions(y[1], x[0]) <= 0);
+    }
+
+    /**
+     * Two range bounds in the loader's order (BitwigVersions.compareBounds): numbers first, then alpha <
+     * beta < rc < release; a bound without a label ("6.2") comes before its pre-releases, so it includes them.
+     */
+    static int compareVersions(String a, String b) {
+        return Arrays.compare(boundKey(a), boundKey(b));
+    }
+
+    private static long[] boundKey(String v) {
+        String[] lv = v.split("-", 2), n = lv[0].split("\\.");
+        long[] k = new long[6];
+        for (int i = 0; i < n.length; i++) k[i] = Long.parseLong(n[i]);
+        if (lv.length == 1) {
+            k[4] = -1;
+        } else {
+            String label = lv[1];
+            int rank = label.startsWith("rc") ? 2 : label.startsWith("b") ? 1 : 0;
+            k[4] = rank;
+            k[5] = Long.parseLong(label.substring(rank == 2 ? 2 : 1));
+        }
+        return k;
+    }
+
     // ---- class rewriting ---------------------------------------------------------------------
+
+    private static List<Annotation> kitAnnotations(ClassModel c) {
+        return c.findAttribute(Attributes.runtimeInvisibleAnnotations()).map(RuntimeInvisibleAnnotationsAttribute::annotations)
+                .orElse(List.of()).stream().filter(a -> a.className().stringValue().startsWith(API)).toList();
+    }
 
     private static List<Annotation> kitAnnotations(MethodModel m) {
         return m.findAttribute(Attributes.runtimeInvisibleAnnotations()).map(RuntimeInvisibleAnnotationsAttribute::annotations)
@@ -521,6 +806,10 @@ final class Finish {
             fieldAnnotations |= kit > 0;
             mixed |= kit > 0 && kit < all;
         }
+        int classAll = cm.findAttribute(Attributes.runtimeInvisibleAnnotations()).map(a -> a.annotations().size()).orElse(0);
+        int classKit = kitAnnotations(cm).size();
+        boolean classKitOnly = classKit > 0 && classKit == classAll;
+        mixed |= classKit > 0 && classKit < classAll;
         if (mixed) return stripMixed(cm, fieldAnnotations);
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
         ByteArrayOutputStream bout = new ByteArrayOutputStream(data.length);
@@ -578,7 +867,23 @@ final class Finish {
                 for (byte[] b : keep) out.write(b);
             }
         }
-        out.write(in.readAllBytes()); // class attributes
+        int classAttrs = in.readUnsignedShort(); // class attributes: an @ForVersions on the class is removed
+        List<byte[]> keepClass = new ArrayList<>();
+        for (int a = 0; a < classAttrs; a++) {
+            int name = in.readUnsignedShort();
+            int len = in.readInt();
+            byte[] body = in.readNBytes(len);
+            if (classKitOnly && "RuntimeInvisibleAnnotations".equals(utf8.get(name))) continue;
+            ByteArrayOutputStream one = new ByteArrayOutputStream();
+            DataOutputStream o = new DataOutputStream(one);
+            o.writeShort(name);
+            o.writeInt(len);
+            o.write(body);
+            keepClass.add(one.toByteArray());
+        }
+        out.writeShort(keepClass.size());
+        for (byte[] b : keepClass) out.write(b);
+        out.write(in.readAllBytes());
         return bout.toByteArray();
     }
 
@@ -604,7 +909,16 @@ final class Finish {
             }
         };
         ClassTransform t = ClassTransform.transformingMethods(mt);
-        return ClassFile.of().transformClass(cm, fieldAnnotations ? t.andThen(ClassTransform.transformingFields(ft)) : t);
+        if (fieldAnnotations) t = t.andThen(ClassTransform.transformingFields(ft));
+        ClassTransform ct = (cb, e) -> {
+            if (e instanceof RuntimeInvisibleAnnotationsAttribute a) {
+                List<Annotation> keep = a.annotations().stream().filter(x -> !x.className().stringValue().startsWith(API)).toList();
+                if (!keep.isEmpty()) cb.with(RuntimeInvisibleAnnotationsAttribute.of(keep));
+            } else {
+                cb.with(e);
+            }
+        };
+        return ClassFile.of().transformClass(cm, t.andThen(ct));
     }
 
     /**

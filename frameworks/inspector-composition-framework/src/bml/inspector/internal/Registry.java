@@ -161,6 +161,10 @@ final class Registry {
         List<Rows> allRows = new ArrayList<>();
         List<Listener> allListeners = new ArrayList<>();
         for (Bml.Registration reg : Bml.registrations(FRAMEWORK)) {
+            if (Minimise.RETIRED_MOD.equals(reg.modId())) {
+                LOG.log("mod " + reg.modId() + ": retired, its arrows are now this framework's option \"Minimise blocks\"; skipped");
+                continue;
+            }
             Declaration d = new Declaration(reg.modId());
             try {
                 Properties p = new Properties();

@@ -1,4 +1,4 @@
-package dev.bitwigre.loader;
+package patchbay.loader.tools;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;

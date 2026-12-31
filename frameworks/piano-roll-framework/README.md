@@ -1,11 +1,14 @@
 # Framework: Piano Roll
 
-Lets a mod read the selected notes, the editor's grid step and the key signature, find where notes overlap and add, copy, move, edit and select notes as one Undo step, show a plan as Bitwig's own preview notes before applying it, mark notes with Bitwig's eraser stripes, and hear when the selection or the project changes, in plain Java with no Bitwig names. A mod using only this API has no hooks, no opened members and nothing for Patchbay to translate.
+If you only install it, Framework: Piano Roll adds nothing you see and has no settings: it is there for the mods that need it. They use it to read and change notes in Bitwig's note editors.
+
+It lets a mod read the selected notes, the editor's grid step and the key signature, find where notes overlap and add, copy, move, edit and select notes as one Undo step, show a plan as Bitwig's own preview notes before applying it, mark notes with Bitwig's eraser stripes, and hear when the selection or the project changes, in plain Java with no Bitwig names. A mod using only this API has no hooks, no opened members and nothing for Patchbay to translate.
 
 It is a mechanism. It adds no menu entries, decides no musical rules and shows nothing to the user unless a mod asks: what to do with the notes, and which of them to refuse, is the mod's.
 
 - Mod ID: `piano-roll-framework`
-- Built against Bitwig 6.1.4.
+- Built against Bitwig 6.1.4 (Windows x64). Will map to all Bitwig versions Patchbay supports on Windows, macOS and Linux.
+- Needs no other mod.
 
 ## Using it
 
@@ -43,7 +46,7 @@ static void makeLegato(Object menuSelection) {
 }
 ```
 
-The framework doesn't need Action and Menu. From an action, pass `context.selection()` as the selection; a mod with no menus passes null or a selection of its own.
+The framework doesn't need Framework: Actions and Menus. From an action, pass `context.selection()` as the selection; a mod with no menus passes null or a selection of its own.
 
 ## Reading notes
 
@@ -72,7 +75,7 @@ A `Note` is the note as it was when read. Editing doesn't change it: read the se
 | `clip()` | The note's `Clip`. Note times can only be compared within one clip. Null when Bitwig reports no clip |
 | `curveTime(clipTime)` | A clip time as a time on this note's pitch curve |
 | `pitchCurve()` | A list of `PitchPoint`, in Bitwig's order; empty when the note has none. Read the first time it's asked for. `Refused` when the note holds something that can't be read as points |
-| `bitwigNote()` | Bitwig's own object, for a mod that goes deeper |
+| `bitwigNote()` | Bitwig's own object, for a mod that goes deeper. Null for a planned copy until its edit has run |
 
 | `PitchPoint` | |
 |---|---|
@@ -124,7 +127,7 @@ The list is sorted by the earlier note's start, then the later note's, and the n
 | `copy(note, start, end)` | Adds a copy of the note, with everything it holds, from `start` to `end` in the note's lane, and returns a `Note` naming it, so later edits of the same plan can name it too. The copy is made from the note as it is when this edit runs. Copies go into their lanes after all the plan's other edits, so notes the plan shortens, moves or removes are out of the way first; a note still there where a copy lands is cut there, as Bitwig's own insert cuts. `Refused` for a note this plan adds or copies, one not on a note lane, or a range that isn't valid |
 | `copy(note, key, start, end)` | The same on another key of the note's channel |
 | `copyIfAbsent(note, key, start, end)` | The same, but when the edit runs and the key's lane already has a note from `start` to `end`, there is no copy. Returns the `Edit`, as later edits can't name this copy |
-| `setKey(note, key)` | Moves the note to another key of its channel. It stays the same note, with everything it holds and its place in the selection. A note already on that key where it lands is cut there, as Bitwig's own insert cuts. `Refused` for a key that isn't 0 to 127 |
+| `setKey(note, key)` | Moves the note to another key of its channel. It stays the same note, with everything it holds and its place in the selection. A note already on that key where it lands is cut there, as Bitwig's own insert cuts. `Refused` for a key that isn't 0 to 127, or a note not on a note lane |
 | `setVelocity(note, velocity)`, `setReleaseVelocity(note, velocity)` | 0 to 1. `Refused` for anything else |
 | `selectLike(note, like)` | Adds `note` to the selection in every place `like` is selected. Runs after all the plan's other edits, in the same Undo step. If Bitwig won't take a note, that selection stays as it was and the reason is logged; the edits stand. `Refused` when `like` wasn't read from a selection |
 | `setPitchCurve(note, points)` | Replaces the whole pitch curve. Straight lines only: `Refused` for a point with a curve shape, so a curve is never flattened |
@@ -132,7 +135,7 @@ The list is sorted by the earlier note's start, then the later note's, and the n
 | `apply()` | All of it, as one Undo step named `undoLabel`. A plan applies once; one with no edits does nothing. A preview on screen ends first |
 | `preview()` | Shows what the plan would leave, without changing anything: see Previewing a plan |
 
-Each call returns the `Edit`, except `apply()`.
+Each call returns the `Edit`, except `add` and `copy` (the new `Note`), `preview` (a `Preview`) and `apply()` (nothing). Adding to a plan, applying or previewing it after `apply()` throws an `IllegalStateException`.
 
 Editing in place keeps everything else a note holds (velocity, chance, other expressions and so on).
 
@@ -238,10 +241,6 @@ Bitwig repaints a note editor when its notes change, so stripes changed in the s
 | `PianoRoll.onChange(listener)` | Calls `listener` after any change to something Undo can undo, and after Undo and Redo, in any open project, once per event, after the event. Moving the view, playing and previews aren't such changes. Changes made by `Edit.apply()` aren't reported: a mod knows when it applies a plan |
 
 Both return a `Listening`; `stop()` ends it. Nothing is watched until a mod first listens to the selection, and a stopped listener costs nothing.
-
-## Notifications
-
-`PianoRoll.notification(text)` shows text in Bitwig's on-screen notification, as Bitwig does for its own messages. It is deprecated: use Framework: Notifications (`Notifications.toast(text)`), which also follows that framework's options. It keeps working.
 
 ## `Refused`
 

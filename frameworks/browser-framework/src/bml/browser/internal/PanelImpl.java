@@ -38,7 +38,6 @@ import bitwig.obf.aBW; // a project window
 import bitwig.obf.aYz; // a window's selection
 import bitwig.obf.cBP; // the browsers' file drag
 import bitwig.obf.cFV; // the side browser
-import bitwig.obf.dmQ; // a registered action
 import bitwig.obf.dpN; // Bitwig's UI event loop
 import bitwig.obf.dve; // a widget
 import bitwig.obf.eoh; // a drag event
@@ -202,11 +201,7 @@ final class PanelImpl implements Panel {
         try {
             if (!live) return false;
             if (browser.Pfd()) return true; // shown
-            aBW window = (aBW) browser.TMF(aBW.class);
-            dmQ action = window == null ? null : window.cfM(aBW.RDJ); // the Browser panel action
-            if (action == null) return false;
-            action.run();
-            return true;
+            return SidePanel.show(browser); // Bitwig's Browser panel action, only while Bitwig says it is hidden
         } catch (Throwable t) {
             log("showing the Browser panel failed", t);
             return false;

@@ -26,6 +26,46 @@ final class Json {
         return value;
     }
 
+    /** {@code value} as JSON text: maps, lists, numbers, strings, booleans and null (what {@link #parse} gives, and other numbers). */
+    static String write(Object value) {
+        StringBuilder b = new StringBuilder();
+        write(value, b);
+        return b.toString();
+    }
+
+    private static void write(Object v, StringBuilder b) {
+        if (v == null) b.append("null");
+        else if (v instanceof Boolean || v instanceof Number) b.append(v instanceof Double d && d == Math.rint(d) && Math.abs(d) < 1e15 ? Long.toString(d.longValue()) : v.toString());
+        else if (v instanceof Map<?, ?> m) {
+            b.append('{');
+            boolean first = true;
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                if (!first) b.append(',');
+                first = false;
+                write(String.valueOf(e.getKey()), b);
+                b.append(':');
+                write(e.getValue(), b);
+            }
+            b.append('}');
+        } else if (v instanceof List<?> l) {
+            b.append('[');
+            for (int i = 0; i < l.size(); i++) {
+                if (i > 0) b.append(',');
+                write(l.get(i), b);
+            }
+            b.append(']');
+        } else {
+            String s = v.toString();
+            b.append('"');
+            for (char c : s.toCharArray()) {
+                if (c == '"' || c == '\\') b.append('\\').append(c);
+                else if (c < 0x20) b.append(String.format("\\u%04x", (int) c));
+                else b.append(c);
+            }
+            b.append('"');
+        }
+    }
+
     private Object value() {
         space();
         if (at >= text.length()) throw error("unexpected end of file");

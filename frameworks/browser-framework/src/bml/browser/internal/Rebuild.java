@@ -3,18 +3,14 @@ package bml.browser.internal;
 import java.util.Timer;
 import java.util.TimerTask;
 
-import com.bitwig.flt.app.CHR; // the application
-
-import bitwig.obf.doH; // the dialog windows (plug-in windows, undocked views)
-import bitwig.obf.dpN; // Bitwig's UI event loop
+import bml.panels.Panels;
 
 /**
- * Rebuilds the side browser without restarting Bitwig: the windows are rebuilt from their display
- * profile, as Bitwig does when a display profile is chosen in Settings (the sequence Panel Sides
- * uses to apply its settings live): after the current event, with the documents' updates held
- * ({@code CHR.puu()} / {@code sc()}) and the open dialog windows hidden and shown again around
- * {@code CHR.kTh()}. Each window's side browser is built again; its session (source, search,
- * filters) is restored from the window's view settings, as when a project opens.
+ * Rebuilds the side browser without restarting Bitwig, with Framework: Panels' refresh
+ * ({@link Panels#refresh()}): the windows are rebuilt from their display profile, as Bitwig does
+ * when a display profile is chosen in Settings. Each window's side browser is built again; its
+ * session (source, search, filters) is restored from the window's view settings, as when a project
+ * opens.
  *
  * <p>Requested when a change only takes effect when the browser is built (the side pane on or off,
  * its tabs). Requests within {@link #DEBOUNCE_MS} make one rebuild, so ticking several boxes
@@ -34,28 +30,14 @@ final class Rebuild {
         pending = new TimerTask() {
             @Override
             public void run() {
-                dpN.TVZ().asyncExec(() -> now(why));
+                State.LOG.log("rebuilding the browser (" + why + ")");
+                try {
+                    Panels.refresh(); // after the current event, on Bitwig's UI loop
+                } catch (Throwable t) {
+                    State.LOG.log("rebuilding the browser failed; restart Bitwig to apply the change", t);
+                }
             }
         };
         TIMER.schedule(pending, DEBOUNCE_MS);
-    }
-
-    /** On the UI thread: rebuilds the windows, and with them the side browser. */
-    private static void now(String why) {
-        State.LOG.log("rebuilding the browser (" + why + ")");
-        CHR app = CHR.Grk();
-        app.puu(); // holds the documents' updates
-        try {
-            doH.JhA(); // hides the open dialog windows
-            try {
-                app.kTh(); // rebuilds the windows from the display profile
-            } finally {
-                doH.VpW(); // shows them again
-            }
-        } catch (Throwable t) {
-            State.LOG.log("rebuilding the browser failed; restart Bitwig to apply the change", t);
-        } finally {
-            app.sc(); // releases the documents' updates
-        }
     }
 }

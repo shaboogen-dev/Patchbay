@@ -1,13 +1,12 @@
 {
-  "manifest_version": 3,
-  "package_type": "mod",
+  "manifest_version": 2,
   "mod": {
     "id": "bte-theme-loader",
     "name": "Framework: Themes",
     "area": "Framework",
-    "version": "0.10.0-dev.1",
+    "version": "1.0.0",
     "author": "shaboogen",
-    "description": "Applies the theme you choose in Patchbay: its colours, from a Bitwig Theme Editor .bte file, and its own icons and images.",
+    "description": "Applies the themes you choose in Settings: colours from a Bitwig Theme Editor .bte file, applied at once, Bitwig's Contrast settings, and a theme's own icons and images",
     "tags": [
       "Appearance",
       "Theme"
@@ -19,6 +18,13 @@
     "platform": "windows",
     "architecture": "x64"
   },
+  "loader": {"min_version": "0.37.0-dev.47"},
+  "requires": [
+    {
+      "id": "preferences-composition-framework",
+      "min_version": "1.1.0-dev.12"
+    }
+  ],
   "resources": {
     "readme": {
       "kind": "file",
@@ -26,20 +32,12 @@
       "media_type": "text/markdown"
     }
   },
-  "component_groups": {
-    "themes": {
-      "name": "Themes",
-      "selection": "single",
-      "interface_version": "1",
-      "required_resources": {
-        "theme": {
-          "kind": "file"
-        }
-      },
-      "detect": {
-        "theme": "*.bte",
-        "overlays": "overlays/"
-      }
+  "registrations": [
+    {
+      "id": "preferences",
+      "consumer": "preferences-composition-framework",
+      "descriptor": "preferences.properties",
+      "jar": "helper.jar"
     }
-  }
+  ]
 }

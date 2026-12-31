@@ -44,8 +44,8 @@ import java.util.zip.ZipFile;
 
 /**
  * Compares a modified Bitwig jar with the official jar of the same version and platform, and lists
- * each change sorted into what it becomes in a BML mod: a helper class, a hook of a given kind, an
- * opened member, or something BML has no equivalent for. Reads both jars; writes nothing.
+ * each change sorted into what it becomes in a Patchbay mod: a helper class, a hook of a given kind, an
+ * opened member, or something Patchbay has no equivalent for. Reads both jars; writes nothing.
  */
 final class JarDiff {
     private static final int VISIBILITY = ClassFile.ACC_PUBLIC | ClassFile.ACC_PRIVATE | ClassFile.ACC_PROTECTED;
@@ -99,14 +99,14 @@ final class JarDiff {
                     count("added_resources");
                 }
             } else if (b == null) {
-                out.println((isClass ? "REMOVED_CLASS " : "REMOVED_RESOURCE ") + name + "  -> no BML equivalent: a mod can't remove Bitwig's files");
+                out.println((isClass ? "REMOVED_CLASS " : "REMOVED_RESOURCE ") + name + "  -> no Patchbay equivalent: a mod can't remove Bitwig's files");
                 count("removed");
             } else {
                 byte[] x = official.getInputStream(a).readAllBytes(), y = mod.getInputStream(b).readAllBytes();
                 if (Arrays.equals(x, y)) continue;
                 if (isClass) changedClasses.add(name);
                 else {
-                    out.println("CHANGED_RESOURCE " + name + "  -> no BML equivalent: a mod can't replace Bitwig's files (a mod's own copy can be a resource, used by the mod's code)");
+                    out.println("CHANGED_RESOURCE " + name + "  -> no Patchbay equivalent: a mod can't replace Bitwig's files (a mod's own copy can be a resource, used by the mod's code)");
                     count("changed_resources");
                 }
             }
@@ -133,12 +133,12 @@ final class JarDiff {
         }
         String supA = a.superclass().map(ClassEntry::asInternalName).orElse("-"), supB = b.superclass().map(ClassEntry::asInternalName).orElse("-");
         if (!supA.equals(supB)) {
-            lines.add("CHANGED_SUPERCLASS " + supA + " -> " + supB + "  -> no BML equivalent: candidate for a new hook type");
+            lines.add("CHANGED_SUPERCLASS " + supA + " -> " + supB + "  -> no Patchbay equivalent: candidate for a new hook type");
             count("unsupported");
         }
         List<String> ifA = a.interfaces().stream().map(ClassEntry::asInternalName).toList(), ifB = b.interfaces().stream().map(ClassEntry::asInternalName).toList();
         if (!new TreeSet<>(ifA).equals(new TreeSet<>(ifB))) {
-            lines.add("CHANGED_INTERFACES " + ifA + " -> " + ifB + "  -> no BML equivalent: candidate for a new hook type");
+            lines.add("CHANGED_INTERFACES " + ifA + " -> " + ifB + "  -> no Patchbay equivalent: candidate for a new hook type");
             count("unsupported");
         }
         Map<String, FieldModel> fa = fields(a), fb = fields(b);
@@ -153,7 +153,7 @@ final class JarDiff {
         }
         for (String k : fa.keySet()) {
             if (!fb.containsKey(k)) {
-                lines.add("REMOVED_FIELD " + k + "  -> no BML equivalent");
+                lines.add("REMOVED_FIELD " + k + "  -> no Patchbay equivalent");
                 count("removed");
             }
         }
@@ -172,7 +172,7 @@ final class JarDiff {
         }
         for (String k : ma.keySet()) {
             if (!mb.containsKey(k)) {
-                lines.add("REMOVED_METHOD " + k + "  -> no BML equivalent (an OVERRIDE_INSTEAD or REPLACE_CALL at its callers may stand in)");
+                lines.add("REMOVED_METHOD " + k + "  -> no Patchbay equivalent (an OVERRIDE_INSTEAD or REPLACE_CALL at its callers may stand in)");
                 count("removed");
             }
         }
@@ -188,7 +188,7 @@ final class JarDiff {
             return "OPEN " + what + "  " + kind + "  -> nothing to do: use it from the helper; the mod kit lists it under opens";
         }
         count("other_flags");
-        return "FLAGS " + what + "  " + kind + "  -> other modifier changed: no BML equivalent";
+        return "FLAGS " + what + "  " + kind + "  -> other modifier changed: no Patchbay equivalent";
     }
 
     private static String describeAccess(int f) {

@@ -13,9 +13,14 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Properties;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * What BML tells a running mod: its name, where its resources are, its settings, and where to log.
+ * What Patchbay tells a running mod: its name, where its resources are, its settings, and where to log.
  *
  * <pre>
  * private static final Bml.Mod MOD = Bml.mod("commander-first-result");
@@ -25,8 +30,8 @@ import java.util.Properties;
  * MOD.log("selected the first result");
  * </pre>
  *
- * BML provides this class at runtime (loader 0.34.0-dev.5 or later); a mod compiles against
- * bml-api.jar and does not ship it.
+ * Patchbay provides this class at runtime (loader 0.34.0-dev.5 or later); a mod compiles against
+ * patchbay-api.jar (or bml-api.jar, the same jar) and does not ship it.
  */
 public final class Bml {
     private static volatile Properties bindings;
@@ -57,7 +62,7 @@ public final class Bml {
         /** The mod's display name ({@code mod.name} in its manifest). */
         public String name() {
             String name = binding("mod." + id + ".name");
-            if (name == null) throw new IllegalArgumentException("mod " + id + " is not enabled in this BML session");
+            if (name == null) throw new IllegalArgumentException("mod " + id + " is not enabled in this Patchbay session");
             return name;
         }
 
@@ -87,7 +92,7 @@ public final class Bml {
 
         /**
          * The mod's settings, in {@code settings.properties} in its data folder, {@code mods/<mod-id>/} in
-         * BML's settings folder.
+         * Patchbay's settings folder.
          * Never throws and touches nothing until a value is first read or changed, so it is safe in a
          * static field. Loader 0.35.0-dev.10 or later.
          */
@@ -109,7 +114,8 @@ public final class Bml {
 
         private void write(String text) {
             System.err.print("[" + id + "] " + text);
-            String logPath = System.getenv("BITWIG_RE_MOD_LOG");
+            String logPath = System.getenv("PATCHBAY_MOD_LOG");
+            if (logPath == null) logPath = System.getenv("BITWIG_RE_MOD_LOG"); // the name before 1.0, from loaders before 0.37.0-dev.41
             if (logPath == null || logPath.isBlank()) return;
             synchronized (Bml.class) {
                 try {
@@ -124,16 +130,87 @@ public final class Bml {
     }
 
     /**
-     * The folder BML finds components in: packages, and files a framework's component group recognises
-     * by name. A mod that saves a component the user made writes it here, and it is listed from the next
-     * time Patchbay looks. Ask for it instead of working it out from the mod's own folder, which is not
+     * Patchbay's components folder, passed to the mods as it is: Patchbay doesn't read it, and each mod
+     * decides what its content means. A mod that saves something the user made (such as a panel) may
+     * write it here. Ask for it instead of working it out from the mod's own folder, which is not
      * where it will always be. The folder may not exist yet. Loader 0.36.0-dev.11 or later.
      */
     public static Path componentsFolder() {
         String path = binding("loader.components.path");
-        if (path == null) throw new IllegalStateException("BML did not say where components are: loader 0.36.0-dev.11 or later is needed");
+        if (path == null) throw new IllegalStateException("Patchbay did not say where components are: loader 0.36.0-dev.11 or later is needed");
         return Path.of(path);
     }
+
+    /**
+     * The installed Bitwig's version, as its map names it ({@code "6.1.10"}, or {@code "6.2-b1"} for 6.2 Beta 1).
+     * Compare versions with {@link #forVersions}, never by parsing this text. Loader 0.36.0-dev.30 or later.
+     */
+    public static String bitwigVersion() {
+        String v = binding("loader.runtime.bitwig_version");
+        if (v == null) throw new IllegalStateException("Patchbay did not say which Bitwig version is running");
+        return v;
+    }
+
+    /**
+     * Whether the installed Bitwig is in a {@link ForVersions} range: at least {@code from} and below
+     * {@code before} (an empty string leaves that end open). Use it before calling code marked
+     * {@code @ForVersions}. Loader 0.36.0-dev.30 or later.
+     */
+    public static boolean forVersions(String from, String before) {
+        String v = bitwigVersion();
+        return (from == null || from.isEmpty() || Arrays.compare(versionKey(v, false), versionKey(from, true)) >= 0)
+            && (before == null || before.isEmpty() || Arrays.compare(versionKey(v, false), versionKey(before, true)) < 0);
+    }
+
+    private static final Pattern VERSION = Pattern.compile("([0-9]{1,4}(?:\\.[0-9]{1,4}){0,3})(?:-(a|b|rc)([0-9]{1,4}))?");
+
+    /**
+     * Patchbay's version rule (loader 0.37.0-dev.1 or later): numbers part by part, a missing part 0;
+     * with equal numbers alpha ({@code -a1}) &lt; beta ({@code -b1}) &lt; release candidate ({@code -rc1})
+     * &lt; the release. A range bound without a label ({@code bound}) comes before its version's
+     * pre-releases, so {@code from "6.2"} includes 6.2-b1 and {@code before "6.2"} excludes it.
+     */
+    static long[] versionKey(String v, boolean bound) {
+        Matcher m = v == null ? null : VERSION.matcher(v.strip());
+        if (m == null || !m.matches())
+            throw new IllegalArgumentException("\"" + v + "\" isn't a Bitwig version like 6.1, 6.0.11 or 6.2-b1");
+        String[] parts = m.group(1).split("\\.");
+        long[] out = new long[6];
+        for (int i = 0; i < parts.length; i++) out[i] = Long.parseLong(parts[i]);
+        if (m.group(2) == null) out[4] = bound ? -1 : 3;
+        else {
+            out[4] = switch (m.group(2)) { case "a" -> 0; case "b" -> 1; default -> 2; };
+            out[5] = Long.parseLong(m.group(3));
+        }
+        return out;
+    }
+
+    /**
+     * The object that implements {@code api} in the part of a mod that is loaded on the installed
+     * Bitwig version, created on first use and then shared. A mod with parts built against other
+     * Bitwig versions keeps its shared code, which names no Bitwig class, in its common jar; where
+     * that code needs something version-specific it declares an interface there, and each part names
+     * its implementation in the manifest's {@code provides}. Throws when no loaded part, or more than
+     * one, provides {@code api}. Loader 0.37.0-dev.1 or later.
+     */
+    public static <T> T part(Class<T> api) {
+        Object made = PARTS.computeIfAbsent(api.getName(), name -> {
+            String impl = binding("part.provides." + name);
+            if (impl == null)
+                throw new IllegalStateException("No part loaded on Bitwig " + binding("loader.runtime.bitwig_version") + " provides " + name);
+            if (impl.contains(","))
+                throw new IllegalStateException("More than one loaded part provides " + name + ": " + impl);
+            try {
+                Class<?> c = Class.forName(impl, true, api.getClassLoader());
+                return c.getDeclaredConstructor().newInstance();
+            } catch (ReflectiveOperationException | LinkageError e) {
+                throw new IllegalStateException("Could not create " + impl + " for " + name + ": " + e, e);
+            }
+        });
+        return api.cast(made);
+    }
+
+    private static final Map<String, Object> PARTS = new ConcurrentHashMap<>();
 
     /** A registration an enabled mod declares in its manifest's {@code registrations}. */
     public record Registration(String modId, String id, Path descriptor) {
@@ -178,12 +255,12 @@ public final class Bml {
 
     private static Properties load() {
         String config = System.getenv("BML_MOD_CONFIG");
-        if (config == null || config.isBlank()) throw new IllegalStateException("BML_MOD_CONFIG is not set: not running under BML");
+        if (config == null || config.isBlank()) throw new IllegalStateException("BML_MOD_CONFIG is not set: not running under Patchbay");
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(Path.of(config))) {
             p.load(in);
         } catch (IOException e) {
-            throw new IllegalStateException("cannot read BML mod bindings " + config, e);
+            throw new IllegalStateException("cannot read Patchbay mod bindings " + config, e);
         }
         return p;
     }

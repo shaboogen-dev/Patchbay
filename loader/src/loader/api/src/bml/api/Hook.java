@@ -71,4 +71,23 @@ public @interface Hook {
      * Not for constructors or static initializers.
      */
     boolean allReturns() default false;
+
+    /**
+     * Exceptions this hook throws on purpose, to stop what Bitwig is doing (loader 0.37.0-dev.2 or later).
+     *
+     * <p>Patchbay calls every hook through a guard that catches what the hook throws, logs it and lets
+     * Bitwig carry on as if the hook weren't there, so a buggy mod can't crash Bitwig. An exception that
+     * is an instance of a type named here is thrown on to Bitwig instead, after a one-line log. Everything
+     * else is still caught.
+     *
+     * <p>{@link At#ENTRY}, {@link At#REPLACE_CALL} and {@link At#OVERRIDE_INSTEAD} only: the other kinds
+     * run after Bitwig has done the work, so the build refuses it there. The types must be JDK or Bitwig
+     * exceptions (a subclass of {@link Exception}); a mod's own exception that extends one is covered by
+     * naming that one.
+     *
+     * <p>Name only a type that Bitwig's own callers of the hooked method catch. For example, Bitwig's
+     * document reader catches {@code IOException} and shows "Error loading files"; a type no caller
+     * expects passes every handler and can crash Bitwig. Read the callers before declaring one.
+     */
+    Class<? extends Exception>[] throwing() default {};
 }

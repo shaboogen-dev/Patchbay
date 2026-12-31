@@ -4,7 +4,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * BML mod kit.
+ * Patchbay mod kit.
  *
  * <pre>
  * modkit compile-jar &lt;bitwig.jar&gt; &lt;out.jar&gt;
@@ -17,11 +17,11 @@ import java.util.Arrays;
  *     names back to Bitwig's own, and the mod kit's annotations removed.
  *
  * modkit jar-diff &lt;official bitwig.jar&gt; &lt;modified bitwig.jar&gt;
- *     List the changes in a modified Bitwig jar, each sorted into what it becomes in a BML mod.
+ *     List the changes in a modified Bitwig jar, each sorted into what it becomes in a Patchbay mod.
  * </pre>
  */
 public final class ModKit {
-    public static final String VERSION = "0.1.0-dev.2";
+    public static final String VERSION = "0.3.0-dev.5";
 
     private ModKit() {
     }
@@ -40,7 +40,7 @@ public final class ModKit {
             return;
         }
         if (args.length == 1 && args[0].equals("--version")) {
-            System.out.println("bml-modkit " + VERSION);
+            System.out.println("patchbay-modkit " + VERSION);
             return;
         }
         System.err.println("usage: modkit compile-jar <bitwig.jar> <out.jar>");

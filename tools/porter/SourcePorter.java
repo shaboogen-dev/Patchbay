@@ -16,7 +16,7 @@ import java.util.zip.GZIPInputStream;
  *
  * The source is compiled (analysed, not generated) against the FROM classpath with javac, so every
  * identifier is resolved to the exact class, method or field it refers to. Only symbols that the
- * BML remap knows are renamed, at their exact source positions. Nothing is text-matched.
+ * Patchbay remap knows are renamed, at their exact source positions. Nothing is text-matched.
  *
  * Handled: type references (simple, qualified, imports, nested), constructors, method calls and
  * method references, field accesses, and declarations in the ported code that override a mapped
@@ -31,7 +31,7 @@ import java.util.zip.GZIPInputStream;
  *
  * usage: java SourcePorter.java --cp <from-classpath> --map <remap.tsv.gz> [--invert]
  *                               --src <dir> --out <dir>
- *   --map is a BML remap (rows: C old new / F,M owner name desc newOwner newName newDesc).
+ *   --map is a Patchbay remap (rows: C old new / F,M owner name desc newOwner newName newDesc).
  *   --invert when the map's direction is TO->FROM (e.g. port 6.1.2 -> 6.1.3 using 6.1.3__6.1.2).
  * Exit code 0 = ported with no unresolved reports; 2 = ported but review items were reported.
  */
@@ -129,6 +129,8 @@ public final class SourcePorter {
     final class Visitor extends TreePathScanner<Void, Void> {
         final Trees trees; final Elements el; final Types types; final CompilationUnitTree unit; final String text;
         final List<int[]> spans; final List<String> repl; final SourcePositions pos;
+        /** Start positions of short class names already ported or reported in a class-loading call. */
+        final Set<Long> loadedClassNames = new HashSet<>();
 
         Visitor(Trees trees, Elements el, Types types, CompilationUnitTree unit, String text, List<int[]> spans, List<String> repl) {
             this.trees = trees; this.el = el; this.types = types; this.unit = unit; this.text = text;
@@ -324,7 +326,33 @@ public final class SourcePorter {
             }
         }
 
+        /** Whether a string is exactly the name of a FROM-version Bitwig class in the unnamed package (Bitwig's
+         *  obfuscated classes, "dNN"; the kit's compile jar shows them as bitwig.obf.dNN). */
+        boolean shortClassName(String s) {
+            if (!s.matches("[A-Za-z_$][A-Za-z0-9_$]*")) return false;
+            return classes.containsKey(s) || el.getTypeElement(s) != null || el.getTypeElement(OBF.replace('/', '.') + s) != null;
+        }
+
         @Override public Void visitMethodInvocation(MethodInvocationTree t, Void v) {
+            // Class.forName("dNN"), loader.loadClass("dNN"), lookup.findClass("dNN"): a short Bitwig class name
+            // in a class-loading call is unambiguous: port it (a fully qualified one is ported in visitLiteral).
+            String called = t.getMethodSelect() instanceof MemberSelectTree ms ? ms.getIdentifier().toString()
+                    : t.getMethodSelect() instanceof IdentifierTree id ? id.getName().toString() : "";
+            if (Set.of("forName", "loadClass", "findClass").contains(called) && !t.getArguments().isEmpty()
+                    && t.getArguments().get(0) instanceof LiteralTree lit && lit.getValue() instanceof String s && shortClassName(s)) {
+                String mapped = classes.get(s);
+                if (mapped != null && mapped.indexOf('/') < 0) {
+                    long start = pos.getStartPosition(unit, lit);
+                    edit(start, pos.getEndPosition(unit, lit), "\"" + mapped + "\"");
+                    loadedClassNames.add(start);
+                } else if (mapped == null) {
+                    loadedClassNames.add(pos.getStartPosition(unit, lit));
+                    review(lit, called + "(\"" + s + "\") names a Bitwig class the map doesn't carry; port by hand");
+                } else {
+                    loadedClassNames.add(pos.getStartPosition(unit, lit));
+                    review(lit, called + "(\"" + s + "\") names " + s + ", which is " + mapped.replace('/', '.') + " in the TO version; port by hand");
+                }
+            }
             // SomeMappedClass.class.getDeclaredField("x") and friends
             if (t.getMethodSelect() instanceof MemberSelectTree sel && !t.getArguments().isEmpty()
                     && t.getArguments().get(0) instanceof LiteralTree lit && lit.getValue() instanceof String s) {
@@ -371,6 +399,16 @@ public final class SourcePorter {
                     edit(pos.getStartPosition(unit, t), pos.getEndPosition(unit, t), "\"" + mapped.replace('/', '.') + "\"");
                     return super.visitLiteral(t, v);
                 }
+            }
+            // A string that is exactly a short Bitwig class name, outside a class-loading call (where it was ported
+            // or reported above): it may be text, or a name built into reflection later.
+            if (t.getValue() instanceof String s && !loadedClassNames.contains(pos.getStartPosition(unit, t)) && shortClassName(s)
+                    && !s.equals(classes.get(s))) {  // a class with the same name in both versions needs nothing
+                String mapped = classes.get(s);
+                review(t, "string literal \"" + s + "\" is the name of Bitwig class " + s
+                        + (mapped == null ? ", which the map doesn't carry" : " (" + mapped.replace('/', '.') + " in the TO version)")
+                        + "; port by hand if it names the class");
+                return super.visitLiteral(t, v);
             }
             if (t.getValue() instanceof String s && s.length() <= 4 && fromMemberNames.contains(s) && !s.isBlank()) {
                 // ignore literals already handled by visitMethodInvocation (they were edited)

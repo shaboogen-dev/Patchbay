@@ -19,10 +19,18 @@ import java.io.File;
  * <li>{@code format}: a plug-in's format, {@code "vst2"}, {@code "vst3"} or {@code "clap"}, else empty.
  * <li>{@code deviceType}: a device's or plug-in's type, {@code "audio"}, {@code "note"},
  *     {@code "instrument"} or {@code "note_detector"}, else empty.
+ * <li>{@code pluginId}: a plug-in's own ID in its format: the VST3 class ID, the CLAP plug-in ID, or
+ *     the VST2 unique ID as a (signed) decimal number; else empty.
  * </ul>
  */
 public record IndexHit(File file, String name, String kind, String key, String vendor, String category,
-                       String format, String deviceType) {
+                       String format, String deviceType, String pluginId) {
+
+    /** A hit without a plug-in ID. */
+    public IndexHit(File file, String name, String kind, String key, String vendor, String category,
+                    String format, String deviceType) {
+        this(file, name, kind, key, vendor, category, format, deviceType, "");
+    }
 
     /** A hit for a file: its path is the key, the other fields empty. */
     public IndexHit(File file, String name, String kind) {

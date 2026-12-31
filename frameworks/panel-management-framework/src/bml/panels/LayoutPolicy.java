@@ -10,7 +10,14 @@ public interface LayoutPolicy {
     /** Builds the policy's layout (for example a view stack, {@link Layout#stack}). */
     void layout(Layout layout);
 
-    /** Arranges the profile after the views are placed (for example which side panels go on). */
+    /**
+     * Arranges the profile after the views are placed (for example which side panels go on). Runs
+     * again on every {@link Panels#refresh}, on the same profile, so it must give the same result
+     * when run twice (move a panel only when it isn't where it should be). If the arranged layout
+     * has a part whose saved value an open project lacks, the framework puts the layout back as it
+     * was (splitters' parts and sizing, modes' content, panels' button flags) and skips the
+     * rebuild, so keep no state of your own that the layout doesn't show.
+     */
     default void arrange(Layout layout) {
     }
 

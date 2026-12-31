@@ -1,6 +1,6 @@
 package bml.panels;
 
-/** What a provider declares its views (and, for a layout mod, its layout policy) with. */
+/** What a provider declares its views, its layout policy (for a layout mod) and its interface values ({@link #ui()}) with. */
 public interface Panels {
     /**
      * A view: one of the mod's panels, shown beside Bitwig's own. {@code viewId} is unique within
@@ -48,4 +48,25 @@ public interface Panels {
      */
     @Deprecated
     void policy(LayoutPolicy policy);
+
+    /**
+     * The mod's say in the interface beyond panels: the order of the windows' top-level bars and
+     * the corner radius of Bitwig's frames ({@link Interface}). The same object each time; keep it
+     * to change the values later.
+     */
+    Interface ui();
+
+    /**
+     * Applies a changed layout at once: every layout policy's {@link LayoutPolicy#arrange} runs
+     * again on every display profile, the side columns are put beside their edge, and Bitwig
+     * rebuilds its windows, as it does when a display profile is chosen in Settings (the documents'
+     * updates held and the open dialog windows hidden and shown again around it). It runs after the
+     * current event, and every call made before then gives one rebuild. Safe from a Settings
+     * setter. The project's view settings stay, so sizes and shown panels stay as they were. A
+     * policy's {@code arrange} must therefore give the same result when run again. It takes a
+     * moment and may flicker: call it after a change the user made, not often.
+     */
+    static void refresh() {
+        Refresh.request();
+    }
 }

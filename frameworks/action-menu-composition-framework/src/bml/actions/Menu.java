@@ -26,6 +26,13 @@ public final class Menu {
     public static final Menu BROWSER_ITEM = new Menu("browser-item");
 
     /**
+     * Right-click on a row of the browser's Locations filter, where Bitwig's own "Reindex location"
+     * is. The context provides {@link ActionContext#location()} when the clicked row is a library
+     * location.
+     */
+    public static final Menu BROWSER_LOCATION = new Menu("browser-location");
+
+    /**
      * Every selection right-click menu: tracks, clips, notes, time selections, events and the other
      * kinds of selection Bitwig builds a menu for. The context provides
      * {@link ActionContext#selectionKind()} and {@link ActionContext#selection()}.
@@ -54,7 +61,8 @@ public final class Menu {
 
     /**
      * The right-click menu of one kind of selection, by Bitwig's ID for that kind (listed in the
-     * README). The context is as for {@link #SELECTION}.
+     * README). The context is as for {@link #SELECTION}; {@code "modulator"} also provides
+     * {@link ActionContext#modulator()}.
      */
     public static Menu selection(String kindId) {
         if (kindId == null || kindId.isBlank()) throw new IllegalArgumentException("no selection kind");

@@ -4,7 +4,7 @@
     "id": "inspector-composition-framework",
     "name": "Framework: Inspector",
     "area": "Framework",
-    "version": "0.3.0-dev.3",
+    "version": "1.0.0",
     "author": "shaboogen",
     "description": "Lets mods add their own blocks to Bitwig's Inspector, and rows to its Device block, built from Bitwig's own widgets",
     "documentation": "readme"
@@ -14,11 +14,25 @@
     "platform": "windows",
     "architecture": "x64"
   },
+  "requires": [
+    {
+      "id": "preferences-composition-framework",
+      "min_version": "1.1.0-dev.8"
+    }
+  ],
   "resources": {
     "readme": {
       "kind": "file",
       "path": "README.md",
       "media_type": "text/markdown"
     }
-  }
+  },
+  "registrations": [
+    {
+      "id": "preferences",
+      "consumer": "preferences-composition-framework",
+      "descriptor": "preferences.properties",
+      "jar": "helper.jar"
+    }
+  ]
 }

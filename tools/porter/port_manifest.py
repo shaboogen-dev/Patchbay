@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Port a hand-written mod.json between Bitwig versions with a BML remap (the manifest half of SourcePorter).
+"""Port a hand-written mod.json between Bitwig versions with a Patchbay remap (the manifest half of SourcePorter).
 
   python tools/porter/port_manifest.py <mod.json> <remap.tsv.gz> <to-version> [--invert] [--out FILE]
 

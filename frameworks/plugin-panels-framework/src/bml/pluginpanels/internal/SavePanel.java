@@ -6,59 +6,67 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-import bitwig.obf.dve; // a widget
-import bml.actions.ActionContext;
 import com.bitwig.flt.app.CHR; // the application window controller (shows notifications)
 
 /**
- * "Save Panel from Clipboard" in a plug-in device's right-click menu: takes a panel copied from a
- * layout builder, checks it as the framework reads panels, and saves it in Patchbay's
- * {@code components/} folder as {@code <panel name>.json} (the file's {@code "name"}, else the
- * plug-in name its first layout matches). A file of that name is replaced: saving an edited panel
- * again updates it. A new panel is used once it is chosen in Patchbay and Bitwig starts again; a
- * chosen one that is replaced applies the next time Bitwig builds the plug-in's page.
+ * Save in Designer: Shell ({@link ShellEditing#save}): takes a shell, checks it as the framework reads shells,
+ * and saves it as {@code <shell name>.json} (the file's {@code "name"}, else the plug-in name its
+ * first layout matches). A shell file of that name in any shell folder is replaced, so saving an
+ * edited shell again updates it; otherwise the file goes in the framework's own
+ * {@code panels/} folder ({@link Components#panelsFolder()}). Either way the Shells page lists it and
+ * open devices that use it show it at once ({@link PanelSettings#panelsChanged()}).
  */
 final class SavePanel {
     private SavePanel() {
     }
 
-    static void run(ActionContext context) {
+    /** What saving a shell did: whether it was saved, what to tell the user, and the file's name. */
+    record Saved(boolean ok, String message, String fileName) {
+    }
+
+    /**
+     * Checks a shell as the framework reads shells and saves it in a shell folder. {@code source}
+     * names where it came from in the log ("Designer: Shell"); {@code subject} starts the message when it
+     * isn't a valid shell. The caller shows the message.
+     */
+    static Saved save(String text, String source, String subject) {
         try {
-            if (!(context.widget() instanceof dve widget)) return;
-            var clipboard = widget.kI_().MIO().Hnt(); // the window's clipboard, as Bitwig's own Paste reads it
-            String text = clipboard == null ? null : clipboard.lYc(); // its plain text
-            if (text == null || text.isBlank()) {
-                notify("No panel to save: the clipboard has no text. Copy the panel's JSON in the layout builder first.");
-                return;
-            }
             List<Layouts.Layout> layouts;
             try {
-                layouts = Layouts.parse(text, "the clipboard");
+                layouts = Layouts.parse(text, source);
             } catch (Throwable t) {
-                notify("The clipboard doesn't hold a valid panel: " + t.getMessage());
-                return;
+                return new Saved(false, subject + " doesn't hold a valid shell: " + t.getMessage(), null);
             }
-            if (layouts.isEmpty()) {
-                notify("The clipboard's panel has no layouts.");
-                return;
-            }
+            if (layouts.isEmpty()) return new Saved(false, subject + "'s shell has no layouts.", null);
             String name = name(text, layouts.get(0));
-            Path folder = Components.folder();
-            Files.createDirectories(folder);
-            Path file = folder.resolve(fileName(name));
+            String fileName = fileName(name);
+            Path file = null;
+            for (Path existing : Components.allPanels())
+                if (existing.getFileName().toString().equalsIgnoreCase(fileName)) {
+                    file = existing;
+                    break;
+                }
+            boolean unlisted = false;
+            if (file == null) {
+                Path folder = Components.panelsFolder();
+                Files.createDirectories(folder);
+                file = folder.resolve(fileName);
+                unlisted = !Components.panelsFolderListed();
+            }
             boolean replaced = Files.exists(file);
-            boolean chosen = Components.panels().contains(file.toAbsolutePath().normalize());
             Files.writeString(file, text, StandardCharsets.UTF_8);
-            Panels.MOD.log("panel " + name + (replaced ? " replaced: " : " saved: ") + file);
-            if (chosen) notify("Panel " + name + " updated. Reload the plug-in to see it.");
-            else notify("Panel " + name + (replaced ? " replaced" : " saved") + " in components. Choose it in Patchbay, then start Bitwig again.");
+            Panels.MOD.log("shell " + name + (replaced ? " replaced: " : " saved: ") + file);
+            PanelSettings.panelsChanged(); // listed and shown at once
+            String message = "Shell " + name + (replaced ? " updated" : " saved in " + file.getParent())
+                    + (unlisted ? ". Add that folder under Settings > Shells > Shell folders to use it." : "");
+            return new Saved(true, message, file.getFileName().toString());
         } catch (Throwable t) {
-            Panels.report("save-panel", "Save Panel from Clipboard failed", t);
-            notify("Saving the panel failed: " + t.getMessage());
+            Panels.report("save-panel", "saving a shell failed", t);
+            return new Saved(false, "Saving the shell failed: " + t.getMessage(), null);
         }
     }
 
-    /** The panel's name: the file's "name", else the plug-in name its first layout matches. */
+    /** The shell's name: the file's "name", else the plug-in name its first layout matches. */
     private static String name(String text, Layouts.Layout first) {
         if (Json.parse(text) instanceof Map<?, ?> top) {
             Object n = top.get("name"); // text, or a whole number read as its digits (as every text in a layout)
@@ -72,11 +80,11 @@ final class SavePanel {
     static String fileName(String name) {
         String safe = name.replaceAll("[^A-Za-z0-9 ._()-]", "_").trim();
         while (safe.startsWith(".")) safe = safe.substring(1);
-        if (safe.isEmpty()) safe = "panel";
+        if (safe.isEmpty()) safe = "shell";
         return safe + ".json";
     }
 
-    private static void notify(String message) {
+    static void notify(String message) {
         try {
             CHR.Grk().hUR(message); // Bitwig's notification
         } catch (Throwable t) {

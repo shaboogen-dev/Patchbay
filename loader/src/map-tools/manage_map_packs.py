@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""BML independent map packages: validate, refresh, export and inspect.
+"""Patchbay independent map packages: validate, refresh, export and inspect.
 
-Only operates on maps/ and the map-backup directory. Never edits BML binaries,
+Only operates on maps/ and the map-backup directory. Never edits Patchbay binaries,
 mod archives or Bitwig JARs. Map packages are installed folders:
     maps/<map-id>/map.json
     maps/<map-id>/builds.json
-    maps/<map-id>/compatibility-v2.json
+    maps/<map-id>/compatibility-v2.json   (v1 packs only; v2 packs stream from their remaps)
     maps/<map-id>/remap/<source>__<target>.tsv.gz
 """
 
@@ -23,7 +23,8 @@ IDENTITY = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*$")
 VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 PAYLOAD = re.compile(r"^(?:builds\.json|compatibility-v2\.json|remap/[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+\.tsv\.gz)$")
 HEX = re.compile(r"^[a-fA-F0-9]{64}$")
-SCHEMA = "bml-map-pack-v1"
+SCHEMA_V1 = "bml-map-pack-v1"
+SCHEMA_V2 = "bml-map-pack-v2"  # what the loader reads today, as MapPackCatalog: no compatibility-v2.json
 
 
 def junk_name(path: Path) -> bool:
@@ -61,8 +62,9 @@ def check(directory: Path, *, allow_unsealed=False) -> dict:
     if not directory.is_dir() or directory.is_symlink():
         raise ValueError(f"Invalid map directory: {directory}")
     meta = load(directory / "map.json")
-    if meta.get("format") != SCHEMA:
+    if meta.get("format") not in (SCHEMA_V1, SCHEMA_V2):
         raise ValueError("Unsupported map package schema")
+    streaming = meta["format"] == SCHEMA_V2
     for key in ("id", "target_build_key"):
         if not isinstance(meta.get(key), str) or not IDENTITY.fullmatch(meta[key]):
             raise ValueError(f"Invalid map {key}")
@@ -78,9 +80,13 @@ def check(directory: Path, *, allow_unsealed=False) -> dict:
                 x.get("bitwig_jar_sha256", "").lower() == meta["target_jar_sha256"].lower()]
     if len(selected) != 1:
         raise ValueError("map.json target does not uniquely match builds.json")
-    compatibility = load(directory / "compatibility-v2.json")
-    if not isinstance(compatibility.get("groups"), list):
-        raise ValueError("compatibility-v2.json lacks groups array")
+    if streaming:
+        if (directory / "compatibility-v2.json").exists():
+            raise ValueError("A v2 map pack has no compatibility-v2.json")
+    else:
+        compatibility = load(directory / "compatibility-v2.json")
+        if not isinstance(compatibility.get("groups"), list):
+            raise ValueError("compatibility-v2.json lacks groups array")
     remap_dir = directory / "remap"
     if not remap_dir.is_dir() or remap_dir.is_symlink():
         raise ValueError("Missing remap directory")
@@ -186,7 +192,7 @@ def install(archive: Path, bml_root: Path) -> None:
                     os.replace(previous, current)
                 raise
     print(f"INSTALLED map={meta['id']} version={meta['version']} at {current}")
-    print("The next BML prepare will automatically use this map. BML executable was not changed.")
+    print("The next Patchbay prepare will automatically use this map. Patchbay itself was not changed.")
 
 
 def main() -> None:

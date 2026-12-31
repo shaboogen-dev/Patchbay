@@ -3,7 +3,7 @@ from pathlib import Path
 import os, subprocess, tempfile, zipfile
 
 ROOT=Path(__file__).resolve().parents[2]
-REMAPPER=ROOT/'loader/tools/bitwig-helper-remapper.jar'
+REMAPPER=ROOT/'loader/tools/patchbay-helper-remapper.jar'
 def run(cmd,env=None):
     r=subprocess.run(list(map(str,cmd)),capture_output=True,text=True,env=env)
     if r.returncode:

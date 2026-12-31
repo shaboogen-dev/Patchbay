@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 set "HERE=%~dp0"
-set "SRC=%HERE%src\bitwig_jvmti_tracer.cpp"
+set "SRC=%HERE%src\patchbay_agent.cpp"
 set "OUTDIR=%HERE%bin"
-set "OUT=%OUTDIR%\bitwig-jvmti-tracer.dll"
+set "OUT=%OUTDIR%\patchbay-agent.dll"
 if not exist "%OUTDIR%" mkdir "%OUTDIR%"
 
 if defined JAVA_HOME if exist "%JAVA_HOME%\include\jvmti.h" goto have_java

@@ -6,7 +6,6 @@ import bitwig.obf.grm; // the grid's settings
 import bitwig.obf.pBi; // a clip
 import bml.pianoroll.internal.NoteEditors;
 import bml.pianoroll.internal.Notices;
-import com.bitwig.flt.app.CHR; // the application window controller (shows notifications)
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -58,22 +57,6 @@ public final class PianoRoll {
     /** A new, empty plan of edits. undoLabel names its Undo step. */
     public static Edit edit(String undoLabel) {
         return new Edit(undoLabel);
-    }
-
-    /**
-     * Shows the text in Bitwig's on-screen notification, as Bitwig does for its own messages. Does nothing when
-     * Bitwig has no window to show it in.
-     *
-     * @deprecated Telling the user is Framework: Notifications' job: use {@code bml.notifications.Notifications.toast},
-     *     which also follows that framework's options (such as showing pop-up messages in the notification centre).
-     *     This keeps working.
-     */
-    @Deprecated
-    public static void notification(String text) {
-        CHR app = CHR.Grk(); // the application window controller
-        if (app != null) {
-            app.hUR(text == null ? "" : text); // show the transient notification
-        }
     }
 
     /**

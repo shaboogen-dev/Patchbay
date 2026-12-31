@@ -1,0 +1,147 @@
+<!doctype html>
+<!-- The shared editor core with a small target of freely placed boxes: several nodes selected, dragged, snapped and arranged, parameter groups, the
+     + on a parameter, arrow keys, Fit, Ctrl+wheel zoom, Ctrl+S, rulers and guides in a unit of several pixels. Open it
+     from disk. window.T is the target, window.ed the editor. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Editor core fixture</title>
+<link rel="stylesheet" href="../../package/core/core.css">
+<style>.pv-body.free { position: relative; background: #303030; } .item { position: absolute; background: #454545; border-radius: 2px; color: #ddd; font-size: 11px; } .item.over { outline: 1px dashed var(--error); } .item.pv-sel { z-index: 5; }
+/* the layout's own size handles, as Designer: Grid's (outside the panel, the corner's half over it) */
+.grip { position: absolute; z-index: 5; background: rgba(255, 179, 71, .45); } .grip.e { top: 0; bottom: 6px; right: -5px; width: 5px; cursor: ew-resize; } .grip.s { left: 0; right: 6px; bottom: -5px; height: 5px; cursor: ns-resize; } .grip.se { right: -6px; bottom: -6px; width: 12px; height: 12px; cursor: nwse-resize; }</style>
+</head>
+<body>
+<script src="../../package/core/load.js"></script>
+<script>
+(function () {
+  "use strict";
+  const EC = window.EditorCore;
+  let D = { name: "Fixture", w: 80, h: 53, items: [{ t: "knob", x: 2, y: 4, w: 11, h: 14, label: "A", v: 0.3 }, { t: "menu", x: 20, y: 4, w: 20, h: 5, label: "B" }, { t: "group", x: 44, y: 2, w: 30, h: 40, items: [{ t: "knob", x: 3, y: 3, w: 11, h: 14, label: "C", v: 0.8 }] }] };
+  const at = (p) => p.reduce((o, k) => (o === undefined || o === null ? undefined : o[k]), D);
+  const walk = (items, base, fn) => items.forEach((it, i) => { fn(it, base.concat(i)); if (it.items) walk(it.items, base.concat(i, "items"), fn); });
+  const pathOf = (o) => { let f = null; walk(D.items, ["items"], (it, p) => { if (it === o) f = p; }); return f; };
+  const nodes = () => ed.selection.filter((p) => p.length).map(at);
+  const boxes = document.createElement("button");
+  boxes.id = "fit";
+  boxes.textContent = "Fit";
+  boxes.addEventListener("click", () => { const f = document.querySelector(".pv-frame"); ed.surface.fit(f.offsetWidth / ed.surface.zoom, f.offsetHeight / ed.surface.zoom); });
+
+  const T = window.T = {
+    id: "editor-core-fixture", title: "Fixture", subtitle: "free layout", multi: true, saves: 0,
+    tools: ["undo", "redo", "|", { id: "b-save", text: "Save", primary: true, on: () => T.save() }],
+    palette: ["Add", { add: "knob", text: "Knob" }, ">", "zoom", boxes, "show", "overlay"],
+    show: [["rulers", "rulers", "", true], ["edges", "guides", "", false], ["snap", "snap", "", true], ["sections", "sections", "", true]],
+    zoom: { values: [3, 4, 5, 6, 8, 10, 12, 16].map((z) => [z, z + " px"]), initial: 6, label: "Zoom", wheel: true },
+    canvas: {
+      host: () => document.querySelector("#preview .free"),
+      get unit() { return ed.surface.zoom; },
+      rect: at,
+      containers() { const l = []; walk(D.items, ["items"], (it, p) => { if (it.items) l.push(p); }); return l; },
+      children: (p) => (p.length ? at(p) : D).items.map((_, i) => p.concat("items", i)),
+      size: (p) => (p.length ? at(p) : D),
+      origin(p) { let x = 0, y = 0; for (let n = 2; n <= p.length; n += 2) { const it = at(p.slice(0, n)); x += it.x; y += it.y; } return { x, y }; },
+      nodes() { const l = []; walk(D.items, ["items"], (it, p) => { if (!it.items) { const o = T.canvas.origin(p); l.push({ path: p, x: o.x, y: o.y, w: it.w, h: it.h }); } }); return l; },
+      resizable: (p) => !at(p).fixed,
+      fit(p, w, h) { const it = at(p); it.w = Math.max(2, w); it.h = Math.max(2, h); },
+      put(paths, into) { const list = into.length ? at(into).items : D.items, a = into.length ? T.canvas.origin(into) : { x: 0, y: 0 }; return paths.map((p) => [at(p), T.canvas.origin(p), at(p.slice(0, -1))]).map(([it, o, from]) => { from.splice(from.indexOf(it), 1); it.x = o.x - a.x; it.y = o.y - a.y; list.push(it); return it; }).map(pathOf); },
+      called: (p) => (p.length ? at(p).label || "the group" : "the panel"),
+      sections: (p) => (p.length ? at(p) : D).sections || null,
+    },
+    doc: () => D, setDoc(o) { D = o; },
+    saved: () => ({ D, zoom: ed.surface.zoom, groups: ed.params.groups }),
+    restore(o) { if (o) { D = o.D; ed.surface.zoom = o.zoom; Object.assign(ed.params.groups, o.groups); } },
+    exists: (p) => at(p) !== undefined, pathOf,
+    nodeOf(p) { while (p.length && (typeof p[p.length - 1] !== "number" || at(p) === undefined)) p = p.slice(0, -1); return p; },
+    add: (t) => ed.edit(() => { const it = { t, x: 0, y: 30, w: 11, h: 14, label: "New", v: 0.5 }; D.items.push(it); return it; }),
+    drop(what, path, into) {
+      if (what.param) return T.add("knob");
+      const src = at(what.path), list = into ? at(path).items : at(path.slice(0, -1));
+      if (!list) return;
+      ed.edit(() => { const from = at(what.path.slice(0, -1)); from.splice(from.indexOf(src), 1); list.splice(into ? list.length : path[path.length - 1], 0, src); return src; });
+    },
+    dropsInto: (what, path, f) => !!(at(path) || {}).items && f > 0.35,
+    dropOnPreview: (what, path) => T.drop(what, path, true),
+    remove() { if (!nodes().length) return false; ed.edit(() => { for (const n of nodes()) { const p = pathOf(n), l = at(p.slice(0, -1)); l.splice(p[p.length - 1], 1); } }, []); },
+    duplicate() { if (!nodes().length) return false; ed.edit(() => { for (const n of nodes()) { const c = JSON.parse(JSON.stringify(n)); c.x += 2; D.items.push(c); } }); },
+    nudge(dx, dy, big) { if (!nodes().length) return false; ed.edit(() => { for (const n of nodes()) { n.x += dx * (big ? 5 : 1); n.y += dy * (big ? 5 : 1); } }); },
+    selectAll() { ed.select(D.items.map((_, i) => ["items", i])); },
+    up() { ed.select([]); },
+    save() { T.saves++; ed.toast("Saved"); },
+    outline() {
+      const rows = (items, base) => items.map((it, i) => ({ path: base.concat(i), kind: it.t, name: it.label || "group", badge: it.w + " × " + it.h, draggable: true, kids: it.items && rows(it.items, base.concat(i, "items")).concat({ zone: base.concat(i) }) }));
+      return { rows: [{ path: [], kind: "device", name: D.name, kids: rows(D.items, ["items"]) }] };
+    },
+    params(f) {
+      const row = (n, o) => Object.assign({ key: n, name: n, value: "50%", range: "0 – 100%", title: n, payload: { param: n }, quick: ["Add a knob for it", () => T.add("knob")], more: () => EC.el("div", "pmore", "details of " + n) }, o);
+      const mods = [["Sine", ["Pitch", "Detune"], ["Phase"]], ["ADSR", ["Attack"], []]];
+      return { name: "· made up", rows: mods.map(([m, main, adv], i) => ({ group: m, index: i, name: m, note: "Module", tags: [["chg", "Category"]], button: ["Add slot", "Add a slot", () => T.add("menu")], open: !!f,
+        rows: main.filter((n) => n.toLowerCase().includes(f)).map((n) => row(n, { used: n === "Pitch", tags: n === "Detune" ? [["vals", "changed"]] : [] })).concat(adv.length ? [{ group: m + "/more", sub: true, shut: true, open: !!f, name: `More settings (${adv.length})`, rows: adv.map((n) => row(n)) }] : []) })) };
+    },
+    problems() {
+      const out = [];
+      walk(D.items, ["items"], (it, p) => { if (it.x < 0 || it.x + it.w > D.w) out.push({ level: "error", path: p.concat("x"), message: it.label + " goes outside the panel", where: it.label }); });
+      if (!D.name) out.push({ level: "warning", path: [], message: "no name" });
+      return out;
+    },
+    noProblems: () => "No problems.",
+    json: () => JSON.stringify(D, null, 2) + "\n",
+    applyJson(o) { if (!Array.isArray(o.items)) return "No items"; ed.edit(() => { D = o; }, []); },
+    renderPreview() {
+      const S = ed.surface, z = S.zoom;
+      S.clear();
+      const body = EC.draw.box("pv-body free", `width:${D.w * z}px;height:${D.h * z}px`);
+      const draw = (items, base, host) => items.forEach((it, i) => {
+        const p = base.concat(i);
+        const e = EC.draw.box("item" + (ed.isSelected(p) ? " pv-sel" : "") + (ed.levels.get(EC.path.key(p)) ? " over" : ""), `left:${it.x * z}px;top:${it.y * z}px;width:${it.w * z}px;height:${it.h * z}px`);
+        e.dataset.path = EC.path.text(p);
+        if (it.t === "knob") e.append(EC.draw.knob(it.w * z, it.h * z, it.v));
+        else if (it.t === "menu") e.append(EC.draw.dropdown(it.label, { width: it.w * z, height: it.h * z, font: { css: "font-size:11px;", height: 14 } }));
+        if (ed.selection.length === 1 && ed.isSelected(p) && !it.fixed) e.append(EC.el("div", "pv-handle"));
+        host.append(e);
+        if (it.items) draw(it.items, p.concat("items"), e);
+      });
+      draw(D.items, ["items"], body);
+      for (const side of ["e", "s", "se"]) { // drags the panel's size; T.grips counts the presses that reached one
+        const g = EC.el("div", "pv-size-grip grip " + side);
+        g.title = "Drag to resize the panel";
+        g.addEventListener("pointerdown", (e) => {
+          e.stopPropagation(); e.preventDefault(); T.grips = (T.grips || 0) + 1;
+          const w = D.w, h = D.h, move = (ev) => { if (side !== "s") D.w = w + Math.round((ev.clientX - e.clientX) / z); if (side !== "e") D.h = h + Math.round((ev.clientY - e.clientY) / z); ed.renderPreview(); };
+          const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); ed.renderAll(); };
+          addEventListener("pointermove", move); addEventListener("pointerup", up);
+        });
+        g.addEventListener("mousedown", (e) => e.stopPropagation());
+        body.append(g);
+      }
+      const frame = S.frame(body, { top: 24, left: 36, right: 110, bottom: 10 });
+      S.place(frame, 1); // the body is drawn at z px per cell already
+      if (S.show.rulers) S.rulers(body, { width: D.w, height: D.h, left: -28, step: 5, major: 10, unit: z });
+      T.hovered();
+      S.note(`${D.w} × ${D.h} cells`);
+    },
+    hovered() {
+      const body = document.querySelector(".pv-body");
+      if (!body) return;
+      const z = ed.surface.zoom, lines = [];
+      const add = (p, cls) => { const n = p && p.length && ed.surface.nodeAt(p); if (n) for (const e of EC.geo.edges(EC.geo.rect(n, body))) lines.push({ y: e.at, text: `${e.name} ${EC.fmt(e.at / z)}`, cls }); };
+      if (ed.surface.show.edges) { for (const p of ed.selection) add(p, ""); if (ed.surface.hover && !ed.isSelected(ed.surface.hover)) add(ed.surface.hover, "hover"); }
+      ed.surface.guides(body, lines, { width: body.offsetWidth, labelX: body.offsetWidth + 8 });
+    },
+    inspect(box) {
+      const F = ed.fields, n = nodes();
+      if (n.length > 1) { const b = EC.geo.bounds(n); box.append(F.help(`${n.length} items, ${b.w} × ${b.h}`)); return n.length + " items"; }
+      const o = n[0] || D, bind = (k) => ({ get: () => o[k], set: (v) => { if (v === undefined) delete o[k]; else o[k] = v; } });
+      box.append(F.h3("Placement"), F.numbers((n[0] ? ["x", "y", "w", "h"] : ["w", "h"]).map((k) => ({ label: k.toUpperCase(), title: k, get: () => o[k], set: (v) => { o[k] = v; }, disabled: k === "h" && !n[0] }))));
+      box.append(F.text(n[0] ? "label" : "name", bind(n[0] ? "label" : "name"), { list: ["One", "Two"], placeholder: "none" }));
+      box.append(F.field("shown", F.checks([{ text: "visible", on: o.hidden !== true, set: (v) => { if (v) delete o.hidden; else o.hidden = true; } }])));
+      if (!n[0] || n[0].items) box.append(F.sections(o, { what: n[0] ? "the group" : "the panel" }));
+      return n[0] ? n[0].t : "Device";
+    },
+  };
+  const ed = window.ed = EC.editor(T);
+  ed.start();
+})();
+</script>
+</body>
+</html>

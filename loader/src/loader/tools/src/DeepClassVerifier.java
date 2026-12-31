@@ -1,4 +1,4 @@
-package dev.bitwigre.loader;
+package patchbay.loader.tools;
 
 /**
  * Forces HotSpot to resolve declared members of prepared replacement classes.

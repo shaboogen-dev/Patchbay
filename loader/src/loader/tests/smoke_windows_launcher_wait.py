@@ -2,7 +2,7 @@
 """Regression for redirected-stdin Windows CMD launch / JVMTI readiness.
 
 On Linux this verifies the checked-in script contract. On Windows it *also*
-executes the exact PowerShell readiness poll used by launch-bitwig-agent.cmd,
+executes the exact PowerShell readiness poll used by patchbay-agent.cmd,
 with stdin redirected, a delayed control-file write and a bounded timeout.
 Does not launch Bitwig or use user data.
 """
@@ -17,25 +17,29 @@ import threading
 import time
 
 ROOT=Path(__file__).resolve().parents[1]
-LAUNCH=ROOT/'jvmti'/'launch-bitwig-agent.cmd'
+LAUNCH=ROOT/'jvmti'/'patchbay-agent.cmd'
 CONTROL=ROOT/'jvmti'/'control-tracer.cmd'
+START=ROOT/'jvmti'/'start-bitwig.cmd'
 launch=LAUNCH.read_text(encoding='utf-8')
 control=CONTROL.read_text(encoding='utf-8')
+start=START.read_text(encoding='utf-8')
 
 # Input is redirected by Java's ProcessBuilder. timeout.exe must never be used
 # to wait in any launch/control branch, because Windows exits immediately.
-for path, data in ((LAUNCH,launch),(CONTROL,control)):
+for path, data in ((LAUNCH,launch),(CONTROL,control),(START,start)):
     assert not re.search(r'(?im)^\s*(?:>nul\s+)?timeout(?:\.exe)?\s+/t\b',data),path
-assert 'Start-Sleep -Milliseconds 1000' in launch
+# The wait for Bitwig's JVM (start-bitwig.cmd, called by the launcher) polls with Start-Sleep inside PowerShell.
+assert 'call "%HERE%start-bitwig.cmd"' in launch
+assert 'Start-Sleep -Milliseconds 250' in start
 assert 'Start-Sleep -Milliseconds 1000' in control
 assert 'if not "%TRACE_ENABLED%"=="1" goto loader_ready' in launch
 assert 'if not errorlevel 1 goto agent_ready' in launch
 assert 'AddSeconds(90)' in launch
 assert "StartsWith('loaded')" in launch
-assert 'set "BML_WAIT_TRACE_CONTROL=!CONTROL!"' in launch
+assert 'set "PATCHBAY_WAIT_TRACE_CONTROL=!CONTROL!"' in launch
 assert 'if exist "!CONTROL!" goto agent_ready' not in launch
 assert 'exit /b 8' in launch
-assert 'BitwigStudioApp.exe did not appear within 30 seconds' in launch
+assert 'BitwigStudioApp.exe did not appear within 30 seconds' in start
 print('PASS: launcher contract (noninteractive waits, 90s populated-control gate, normal mode preserved)')
 
 if os.name != 'nt':
@@ -48,9 +52,9 @@ assert match,line
 poll=match.group(1)
 assert 'AddSeconds(90)' in poll
 
-with tempfile.TemporaryDirectory(prefix='BML launch wait spaces ') as temp:
+with tempfile.TemporaryDirectory(prefix='Patchbay launch wait spaces ') as temp:
     file=Path(temp)/'tracer status.txt'
-    env=os.environ.copy();env['BML_WAIT_TRACE_CONTROL']=str(file)
+    env=os.environ.copy();env['PATCHBAY_WAIT_TRACE_CONTROL']=str(file)
     # Empty file must not pass as initialized; real tracer writes "loaded".
     file.write_text('',encoding='utf-8')
     def mark_ready():

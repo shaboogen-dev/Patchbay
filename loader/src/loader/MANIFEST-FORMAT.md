@@ -1,14 +1,16 @@
-# BML Manifest v2
+# Patchbay manifest v2
 
-Manifest v2 is the only mod manifest format accepted by this BML line. Legacy/v1 manifests are intentionally unsupported; the legacy Preview 9 line remains available while existing production mods are finished and converted.
+Manifest v2 is the format for mods. Patchbay also accepts v3, which is v2 with a few additions ([MANIFEST-V3.md](MANIFEST-V3.md)). Version 1 manifests aren't supported.
+
+Patchbay refuses a mod whose code or manifest targets reference Bitwig's licensing or activation code (`LICENSING_CODE`, a blocking error; `LICENSING_CODE_REFUSED` from the preparer). No setting turns this off.
 
 ## Core rule
 
-A mod declares mod-local target IDs plus the concrete Bitwig JVM targets it was built against. BML translates those source physical identities to the active supported Bitwig build when compatibility data is available.
+A mod declares mod-local target IDs plus the concrete Bitwig JVM targets it was built against. Patchbay translates those source physical identities to the active supported Bitwig build when compatibility data is available.
 
-A target ID is the mod's own name for a target, chosen for readability; BML treats it as an ordinary mod-local ID with no meaning across mods, and the physical `built_against` declaration remains the runtime contract.
+A target ID is the mod's own name for a target, chosen for readability; Patchbay treats it as an ordinary mod-local ID with no meaning across mods, and the physical `built_against` declaration remains the runtime contract.
 
-A mod may also own package-local resources/data. Resources remain outside Bitwig's installed files and are exposed to helper code through BML's generated mod bindings.
+A mod may also own package-local resources/data. Resources remain outside Bitwig's installed files and are exposed to helper code through Patchbay's generated mod bindings.
 
 ## Stable IDs
 
@@ -28,22 +30,31 @@ Required:
 - `mod`: `id`, `name`, `version`, `author`, `description`.
 - `built_against`: `bitwig_version`, `platform`, `architecture`.
 - `targets`: local Bitwig target declarations.
-- `hooks`: transform declarations. May be empty only when `trace_targets` is non-empty.
+- `hooks`: transform declarations. May be empty when the mod has `trace_targets`, `registrations` or a `helper` (below).
 
 Conditionally required:
 
-- `helper`: required when `hooks` is non-empty.
+- `helper`: `{"jar": "<path>", "class": "<class>"}`. Required when `hooks` is non-empty; `class` is the class holding every hook method. A mod with a `helper` and no hooks, trace targets or registrations is a **library**: an API other mods call, such as a framework that needs no hook of its own. `class` is then optional. A library's jar is merged and translated like hook code, so it can use Bitwig's classes, and mods that require it call it directly.
+
+A mod with none of `hooks`, `trace_targets`, `registrations` or `helper` is refused.
+
+- `registrations`: each `{"id", "consumer", "descriptor", "jar"}`, `jar` optional. `descriptor` and `jar` are files inside the mod folder. `jar` is the code the consumer framework runs, merged and translated as the mod's one code jar; a registration without it hands the framework only its descriptor (a mod with no Java: no `helper`, empty `hooks` and `targets`).
+- `registration_keys` (for a framework, loader 0.36.0-dev.26 or later): `[{"member": "<name>", "name": "<what one is called>"}]`. In every registration whose `consumer` is this framework, the keys of the JSON object at the descriptor's top-level `member` are names only one mod may register. Two ticked mods registering one name are a blocking error before launch (`REGISTRATION_CLASH`, naming both mods), and the preparer refuses them too. Patchbay reads only those names; what they mean stays the framework's. Example: `{"member": "panel_items", "name": "panel item kind"}` for Framework: Nitro Devices.
 
 Optional:
 
 - `resources`: mod-owned files/directories.
-- `bml_tools`: tools in BML's window that edit one of the mod's resources. `"device-folders": { "resource": "<resource ID>", "key": "<top-level key>" }` gives BML's Device Folders tool a list of folders to keep under that key of the JSON resource; everything else in the file is left as it is. Mark the resource `"persistence": "preserve"`, so the list survives updates and a change to it needs no new preparation. While no installed mod declares it, the tool is greyed out in BML's sidebar. While the mod is ticked, each listed folder that is missing, not responding within 2 seconds or not readable is an error on BML's Errors page, and Load refuses until the folder is back or removed from the list.
+- `bml_tools`: tools in Patchbay's window that edit one of the mod's resources. `"device-folders": { "resource": "<resource ID>", "key": "<top-level key>" }` gives **Settings › Device folders** in Patchbay a list of folders to keep under that key of the JSON resource; everything else in the file is left as it is. With `"paths": "portable"` added (for a mod that reads the list through `bml.api.Paths`, loader 0.37.0-dev.47 or later), a folder inside Patchbay's settings, components or install folder is saved relative to it (`${settings}/...`), and every entry is written that way at each save; without it, folders are saved absolute. Mark the resource `"persistence": "created"` (or `"preserve"`, with a starting file), so the list survives updates and a change to it needs no new preparation. While the mod is ticked, each listed folder that is missing, not responding within 2 seconds or not readable is an error on Patchbay's Errors page, and Load refuses until the folder is back or removed from the list.
 - `trace_targets`: diagnostic targets.
 - `opens`: non-public Bitwig classes and members the helper uses directly.
-- `fields`: instance fields BML adds to Bitwig classes.
-- `requires`: other mods this mod needs, each `{ "id": "<mod-id>", "min_version": "<semver>" }` (`min_version` optional). Together with every registration's `consumer` these are the mod's prerequisites: one not installed, older than `min_version`, with blocking issues of its own or turned off while the mod is turned on is an error of the mod, and preparation refuses until it is fixed; one not available on this Bitwig version makes the mod not available either (an error too while the mod is turned on).
+- `fields`: instance fields Patchbay adds to Bitwig classes.
+- `version_specific` (loader 0.36.0-dev.30 or later): what the helper uses only on some Bitwig versions, written by the mod kit from `@ForVersions` (see "For some Bitwig versions only" below). `"opens": {"<target ID>": <range>}` names `opens` entries needed only on those versions; each is also listed in `opens`, so an older loader opens it everywhere. `"classes": {"<helper class>": <range>}` names the helper classes used only on those versions, for tools that read the mod's `uses.tsv`.
+- `loader` (read by loader 0.37.0-dev.1 or later): `{"min_version": "<semver>"}`, the oldest Patchbay the mod runs on. An older Patchbay that reads it refuses the mod in words (`LOADER_TOO_OLD`: `Needs Patchbay 0.37.0 or later; this is Patchbay 0.36.0.`, a blocking error) and reads nothing else of its manifest. `build_mod.py` writes it into every release, from the features the mod uses. Loaders before 0.37.0-dev.1 ignore it; for them, see `requires` and `patchbay`.
+- `common` (loader 0.37.0-dev.1 or later): `{"jar": "common.jar"}`, code that names no Bitwig class, shared by the main part and every part (see "Parts built against other Bitwig versions" below).
+- `parts` (loader 0.37.0-dev.1 or later): the mod's parts built against other Bitwig builds (below).
+- `requires`: other mods this mod needs, each `{ "id": "<mod-id>", "min_version": "<semver>" }` (`min_version` optional). The ID `patchbay` is reserved: an entry for it is Patchbay itself, a minimum loader version as `loader` is (loader 0.37.0-dev.1 or later reads the newer of the two). Older loaders find no mod by that ID and refuse the mod in words (`Needs patchbay 0.37.0-dev.1 or later, which isn't installed.`), so `build_mod.py` adds it to a mod that needs 0.37.0-dev.1 or later (parts, `common`, a pre-release version in a range): such a mod must not load on a loader that would leave its parts out. No mod may have the ID `patchbay`. Together with every registration's `consumer` these are the mod's prerequisites: one not installed, older than `min_version`, with blocking issues of its own or turned off while the mod is turned on is an error of the mod, and preparation refuses until it is fixed; one not available on this Bitwig version makes the mod not available either (an error too while the mod is turned on).
 
-A package with zero hooks and zero trace targets is invalid.
+A package with no hooks, trace targets, registrations or `helper` is invalid.
 
 ## Source build
 
@@ -61,7 +72,7 @@ Every physical Bitwig target declared by the mod is interpreted in this source-b
 
 ## Physical target forms
 
-Use JVM internal class names (`com/example/Foo`) for packaged classes. BML also accepts dotted class names and normalizes them internally.
+Use JVM internal class names (`com/example/Foo`) for packaged classes. Patchbay also accepts dotted class names and normalizes them internally.
 
 ```json
 "targets": {
@@ -90,14 +101,14 @@ A physical Bitwig dependency should normally be declared once and referenced els
 
 ## Target resolution
 
-For every declared target BML records one of these successful states:
+For every declared target Patchbay records one of these successful states:
 
 - `EXACT`: the active Bitwig build equals `built_against`; the source physical target is used directly.
-- `MAPPED`: BML found the equivalent physical target for the active supported build.
+- `MAPPED`: Patchbay found the equivalent physical target for the active supported build.
 
-If a cross-build equivalent is unknown, preparation fails closed before Bitwig launches.
+If a cross-build equivalent is unknown, the target is `UNMAPPED`. A mod that needs it (for a hook, an `opens` entry or a field) isn't available on that Bitwig version, and preparation refuses it while it is enabled; `docs/maps.md`, "When a name doesn't translate", has every case. A target that only hooks for other Bitwig versions use is `SKIPPED_FOR_VERSION`.
 
-Same-build use does not require the target to exist in BML compatibility data. This lets a third-party author target the exact Bitwig build they developed against without depending on BML's private reverse-engineering catalogue.
+Same-build use does not require the target to exist in Patchbay compatibility data. This lets a third-party author target the exact Bitwig build they developed against without depending on Patchbay's private reverse-engineering catalogue.
 
 Debug preparation writes:
 
@@ -107,7 +118,7 @@ loader/mod-runtime/target-resolution.tsv
 
 ## Unified mod bindings
 
-BML writes targets and resources to:
+Patchbay writes targets and resources to:
 
 ```text
 loader/mod-runtime/mod-bindings.properties
@@ -147,18 +158,16 @@ mod.example-mod.resource.menu_icon.persistence=replaceable
 mod.example-mod.resource.menu_icon.media_type=image/svg+xml
 ```
 
-The Preview 1 `BML_TARGET_CONFIG` / `target-bindings.properties` contract is superseded before runtime acceptance; converted mods should use `BML_MOD_CONFIG`.
-
 ## Mod-owned resources
 
-A Manifest v2 resource is a **mod-owned package-local file or directory whose validated runtime location BML exposes through `BML_MOD_CONFIG`**.
+A Manifest v2 resource is a **mod-owned package-local file or directory whose validated runtime location Patchbay exposes through `BML_MOD_CONFIG`**.
 
 Resources may contain:
 
 - immutable/distribution assets such as icons, images, SVGs, themes and templates; or
 - mod-managed mutable data such as portable configuration and persistent state.
 
-BML validates ownership/location and lifecycle metadata but does not interpret the resource's feature semantics.
+Patchbay validates ownership/location and lifecycle metadata but does not interpret the resource's feature semantics.
 
 Example:
 
@@ -203,7 +212,7 @@ Optional lifecycle property:
 persistence: replaceable | preserve | created
 ```
 
-If omitted, BML uses:
+If omitted, Patchbay uses:
 
 ```text
 replaceable
@@ -212,10 +221,10 @@ replaceable
 Semantics:
 
 - `replaceable`: distribution/package material that future install/update/cleanup operations may replace or regenerate as part of the mod package.
-- `preserve`: the resource holds user or mod-created state. It lives in the mod's data folder, `mods/<mod-id>/<last part of the declared path>` in BML's per-user settings folder (`docs/sdk/mods.md`), not in the mod's folder. The declared path says what the mod ships to start it from: each time the mod is prepared, BML copies across each file it hasn't copied before and never overwrites one that is there. `seeded-files.txt` in the data folder records them, so a shipped file in a `directory` resource that the user deleted stays deleted. A `file` resource that is deleted comes back from what the mod ships. The contents are not part of what decides whether a mod needs preparing again. Two `preserve` resources of a mod can't end in the same name, and one can't be called `settings.properties` (the mod's settings, `Bml.mod(id).settings()`) or `seeded-files.txt`.
-- `created` (loader 0.36.0-dev.11 or later): a file or folder the mod writes itself in its data folder, with nothing shipped to start it from. Its `path` is the plain name it has there (`"config.json"`, no folders). A `file` may not exist until the mod, or a BML tool such as Device Folders, writes it, so the mod treats a missing file as empty; a `directory` is made, empty, when the mod is prepared. BML never copies, replaces or deletes it. It shares the data folder's names with `preserve` resources: no two can end in the same name, and none can be called `settings.properties` or `seeded-files.txt`. `bitwig` resources and components have no `created`.
+- `preserve`: the resource holds user or mod-created state. It lives in the mod's data folder, `mods/<mod-id>/<last part of the declared path>` in Patchbay's per-user settings folder (`docs/sdk/mods.md`), not in the mod's folder. The declared path says what the mod ships to start it from: each time the mod is prepared, Patchbay copies across each file it hasn't copied before and never overwrites one that is there. `seeded-files.txt` in the data folder records them, so a shipped file in a `directory` resource that the user deleted stays deleted. A `file` resource that is deleted comes back from what the mod ships. The contents are not part of what decides whether a mod needs preparing again. Two `preserve` resources of a mod can't end in the same name, and one can't be called `settings.properties` (the mod's settings, `Bml.mod(id).settings()`) or `seeded-files.txt`.
+- `created` (loader 0.36.0-dev.11 or later): a file or folder the mod writes itself in its data folder, with nothing shipped to start it from. Its `path` is the plain name it has there (`"config.json"`, no folders). A `file` may not exist until the mod, or a Patchbay tool such as Device Folders, writes it, so the mod treats a missing file as empty; a `directory` is made, empty, when the mod is prepared. Patchbay never copies, replaces or deletes it. It shares the data folder's names with `preserve` resources: no two can end in the same name, and none can be called `settings.properties` or `seeded-files.txt`. `bitwig` resources have no `created`.
 
-`persistence` describes BML lifecycle semantics, not whether the filesystem object is technically writable.
+`persistence` describes Patchbay lifecycle semantics, not whether the filesystem object is technically writable.
 
 `media_type` remains optional metadata.
 
@@ -229,7 +238,7 @@ Resource paths:
 
 For a configuration file that doesn't exist until the mod or a tool writes it, declare it `persistence: created`; ship a `preserve` file only when there is a real starting content.
 
-BML writes:
+Patchbay writes:
 
 ```text
 loader/mod-runtime/resource-resolution.tsv
@@ -248,7 +257,7 @@ plus `media_type` when declared, and for a `bitwig` resource `bitwig_path` (its 
 
 Mods read these through `bml.api.Bml`: `Bml.mod(id).resource(resourceId)` (the path) and `bitwigResource(resourceId)` (the declared Bitwig path, or `null` for the mod's own files). For a `preserve` or `created` resource, `path` is the place in the data folder. `Bml.componentsFolder()` is the components folder (`loader.components.path`, `MANIFEST-V3.md`).
 
-Resources do **not** mean "replace this Bitwig resource". Any future Bitwig-resource replacement capability must be explicit and separate.
+Resources do **not** mean "replace this Bitwig resource". A theme's overlays (Framework: Themes) do that.
 
 ## Hooks
 
@@ -262,9 +271,25 @@ Supported transforms:
 
 Normal hook `target` values reference a local `kind: method` target.
 
+### Exceptions a hook throws on purpose: `throwing`
+
+Every hook call goes through a guard in the patched class that catches what the hook throws, logs it once (repeats counted) and does what Bitwig does without the hook: return, return the value Bitwig was returning (`WRAP_OBJECT_RETURN`), or make Bitwig's original call (`REPLACE_INVOKE`). Where there is nothing to fall back to (`ADD_METHOD` with `CALL_STATIC_ONLY`, a `REPLACE_INVOKE` the guard can't replay, such as `INVOKESPECIAL`) the exception is logged and thrown on.
+
+`"throwing"` (loader 0.37.0-dev.2 or later) lists exceptions the hook throws on purpose, to stop what Bitwig is doing:
+
+```json
+"throwing": ["java.io.IOException"]
+```
+
+- Valid on `INSERT_AT_ENTRY`, `REPLACE_INVOKE` and `ADD_METHOD` with `CALL_STATIC_ONLY`, which run before Bitwig does the work; preparation stops for any other hook that has it.
+- Each entry is a class name (dotted or internal). A Bitwig class is translated to the running build like the bridge descriptor's classes.
+- An exception that is an instance of a listed type is logged once ("stopped Bitwig with ...") and thrown on to Bitwig's code; a `REPLACE_INVOKE` hook doesn't replay the call then. Anything else is caught as usual. The types are fixed when Bitwig is prepared: no cost per call.
+- The first caught exception of an `INSERT_AT_ENTRY` or `REPLACE_INVOKE` hook without `throwing` logs a hint to declare it.
+- List only types the callers of the hooked method catch: an exception no caller expects can crash Bitwig (`docs/sdk/writing.md`, Stopping Bitwig from a hook).
+
 ### Final return or every return
 
-`INSERT_BEFORE_FINAL_RETURN` and `WRAP_OBJECT_RETURN` act on the target method's final return: the last instruction of its bytecode, which must be `RETURN` (for `INSERT_BEFORE_FINAL_RETURN`, a `void` method) or `ARETURN` (for `WRAP_OBJECT_RETURN`, a method that returns an object other than an array). Any other return instruction in the method (an early return from a branch, a `switch` case) is left as it is, so the method leaves there without the bridge. For example, a getter that returns a cached value early and builds a new one at the end is wrapped only when it builds.
+`INSERT_BEFORE_FINAL_RETURN` and `WRAP_OBJECT_RETURN` act on the target method's final return: the last instruction of its bytecode, which must be `RETURN` (for `INSERT_BEFORE_FINAL_RETURN`, a `void` method) or `ARETURN` (for `WRAP_OBJECT_RETURN`, a method that returns an object or an array, such as `double[]`; loader 0.36.0-dev.30 or later for arrays). The bridge takes and returns the method's return type. Any other return instruction in the method (an early return from a branch, a `switch` case) is left as it is, so the method leaves there without the bridge. For example, a getter that returns a cached value early and builds a new one at the end is wrapped only when it builds.
 
 `"returns": "all"` on one of these two hooks runs the bridge at every return instead:
 
@@ -284,11 +309,72 @@ Normal hook `target` values reference a local `kind: method` target.
 - A constructor (`<init>`) or static initializer (`<clinit>`) can't take `"all"`.
 - On a class, `"all"` hooks are applied after its other hooks, so the others patch the body where they expect it. Several `"all"` hooks on one method each move the method as they find it: the first applied runs first.
 
+### For some Bitwig versions only
+
+`"bitwig_versions"` on a hook (loader 0.36.0-dev.30 or later) applies it only on those Bitwig versions:
+
+```json
+{
+  "id": "tuner-shader-colours",
+  "target": "shader_source",
+  "transform": "WRAP_OBJECT_RETURN",
+  "bitwig_versions": { "from": "6.1" },
+  "bridge": { "method": "tunerShader", "descriptor": "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", "args": ["arg0"] }
+}
+```
+
+- `from` is the first version it applies to; `before` is the first it no longer applies to. Either may be left out, not both. A version like `6.1` means 6.1.0, and versions compare number by number (6.0.11 is before 6.1). The range must include at least one version.
+- Pre-releases (loader 0.37.0-dev.1 or later): a version may carry a label, `-a<n>` (alpha), `-b<n>` (beta) or `-rc<n>` (release candidate): `6.2-b1` is Bitwig 6.2 Beta 1, which Bitwig itself calls "6.2 Beta 1". The order is 6.1.10 < 6.2-a1 < 6.2-b1 < 6.2-b2 < 6.2-rc1 < 6.2. A bound without a label includes its pre-releases: `"from": "6.2"` includes 6.2 Beta 1, and `"before": "6.2"` leaves it out. A bound with a label is that pre-release exactly: `"from": "6.2-rc1"` starts at the first release candidate. The same rule holds for `@ForVersions`, `Bml.forVersions`, parts' ranges and map packs' builds.
+- On a version outside the range the hook is left out and the rest of the mod loads. Preparation prints `HOOK_SKIPPED_FOR_VERSION <mod>::<hook>: for Bitwig from 6.1, not 6.0` and writes the same to the transform report. Targets and `uses.tsv` rows only that hook uses don't need to translate there.
+- On a version inside the range the hook is like any other: if it can't be translated, the mod isn't available on that version.
+- Two hooks with ranges that don't overlap can be alternatives for the same place, one for older Bitwig versions and one for newer.
+- An older loader ignores `bitwig_versions` and applies every hook, so on a version where such a hook can't be translated the mod isn't available there, as before.
+
+The helper can ask too: `bml.api.Bml.bitwigVersion()` is the installed version, and `Bml.forVersions(from, before)` whether it is in a range.
+
+### Parts built against other Bitwig versions
+
+When Bitwig changes a method a mod hooks (its types change, or it is split or merged), the map pack can't translate the hook: translation renames, it doesn't adapt. The mod can then carry a **part** (loader 0.37.0-dev.1 or later): the code for that change, written and compiled against the Bitwig build it is for, loaded only on the versions it names. The rest of the mod stays as it is, written against its own `built_against`.
+
+```json
+{
+  "manifest_version": 2,
+  "mod": { "id": "pitch-expression-pointer", "...": "..." },
+  "built_against": { "bitwig_version": "6.1.4", "platform": "windows", "architecture": "x64" },
+  "helper": { "jar": "helper.jar", "class": "patchbay.mods.pitch_expression_pointer.PitchExpressionPointer" },
+  "targets": { "...": "..." },
+  "hooks": [ { "id": "selected-expression", "bitwig_versions": { "before": "6.2" }, "...": "..." } ],
+  "common": { "jar": "common.jar" },
+  "parts": [
+    {
+      "id": "bitwig-6.2",
+      "bitwig_versions": { "from": "6.2" },
+      "built_against": { "bitwig_version": "6.2-b1", "platform": "windows", "architecture": "x64" },
+      "helper": { "jar": "parts/bitwig-6.2/helper.jar", "class": "patchbay.mods.pitch_expression_pointer.v62.Hooks62" },
+      "targets": { "...": "..." },
+      "hooks": [ { "id": "selected-expression-62", "...": "..." } ]
+    }
+  ],
+  "loader": { "min_version": "0.37.0-dev.1" },
+  "requires": [ { "id": "patchbay", "min_version": "0.37.0-dev.1" } ]
+}
+```
+
+- **The main part** is the top level, as in every mod. It may have its own `bitwig_versions` (a top-level range); without one it is for every version. When the mod has parts and the main part has no hooks, registrations or helper, it is left out.
+- **A part** has an `id` (`[a-z0-9][a-z0-9.-]*`, up to 40 characters, unique in the mod; `bitwig-6.2` by convention), a required `bitwig_versions` range and a required `built_against`, which must be inside that range. It may have `helper`, `targets`, `hooks`, `fields`, `opens`, `version_specific`, `registrations` and `provides`, each as at the top level, and `uses` (default `parts/<id>/uses.tsv`). `mod`, `resources`, `requires` and the rest belong to the mod and stay at the top level.
+- **Which parts load:** every part (the main part included) whose range includes the installed Bitwig version, each translated from its own `built_against` by its own remap in the map pack, or used as written when it was built against the installed build. Parts' ranges may overlap: the main part usually covers every version, and a part adds or replaces a few hooks from a version on, while the main part marks its own versions of those hooks `"before"` that version. A part whose range leaves the installed version out prints `PART_SKIPPED_FOR_VERSION <mod>#<part>: for Bitwig from 6.2, not 6.1.10`.
+- **Not available:** a loaded part that can't be translated makes the whole mod unavailable on that version, the reason naming it (`its 6.2 part is made for Bitwig 6.2-b1, and ...`). A mod whose parts all leave the installed version out isn't available there: `it has no part for Bitwig 6.1.10`.
+- **IDs:** hook and target IDs are unique across the mod, parts included. `build_mod.py` renames a part's generated target ID that another part already uses to `<part id>.<target id>`.
+- **`common`:** `common.jar` holds what the parts share: state (a flag one part's hook sets and another reads), interfaces, logic. It must name no Bitwig class or member, so it loads on every version; `build_mod.py` compiles it against `patchbay-api.jar` alone and refuses Bitwig names in it. It is merged with the parts' jars into the one class path, so every part calls it directly. Parts don't see each other: they meet only through `common`.
+- **`provides`:** `{"<interface>": "<class>"}` on a part: the part's class implementing an interface from `common`. `bml.api.Bml.part(<interface>.class)` returns an instance from whichever loaded part provides it (an error when none or more than one does), so code in the main part or `common` can call version-specific code without naming it. Preparation writes `part.provides.<interface>=<class>` and `mod.<mod id>.part.<part id>=loaded` to the mod bindings.
+- **Files:** each part's files live under `parts/<id>/` in the mod folder: `helper.jar` and `uses.tsv`; `common.jar` at the top. `SHA256SUMS.txt` covers them. The source ships too: `common/` and `parts/<id>/src/` beside `src/`.
+- **Older loaders:** a loader before 0.37.0-dev.1 would load the main part alone, without `common.jar`, so a mod with parts carries `requires` `patchbay` (above), which those loaders refuse in words.
+
 ### Composable `INSERT_AT_ENTRY`
 
 Multiple active `INSERT_AT_ENTRY` hooks may target the same physical Bitwig method.
 
-If no ordering constraints are declared, BML gives them a deterministic execution order:
+If no ordering constraints are declared, Patchbay gives them a deterministic execution order:
 
 ```text
 mod.id lexical order
@@ -318,13 +404,13 @@ Rules:
 - Cyclic constraints fail closed before launch.
 - Unconstrained hooks are tie-broken deterministically by mod ID and hook ID.
 
-BML resolves an execution order first and then applies the entry patches in the reverse patching order required by the current prepend-style typed-local patcher. `composition-report.tsv` records both the patch/application sequence and the resulting entry execution order.
+Patchbay resolves an execution order first and then applies the entry patches in the reverse patching order required by the current prepend-style typed-local patcher. `composition-report.tsv` records both the patch/application sequence and the resulting entry execution order.
 
 A mod author should declare ordering only when feature semantics actually require it. Independent entry hooks need no ordering metadata.
 
 ### REPLACE_INVOKE
 
-For a Bitwig call, `match.target` should reference a local method target so BML can translate it:
+For a Bitwig call, `match.target` should reference a local method target so Patchbay can translate it:
 
 ```json
 "match": {
@@ -334,13 +420,13 @@ For a Bitwig call, `match.target` should reference a local method target so BML 
 }
 ```
 
-`occurrence` picks one of the target method's matching calls, counting from 1 (the default is 1). Within a mod, it counts the calls left after that mod's earlier hooks on the same call, in manifest order: `occurrence: 1` twice means the first two calls. Other mods' hooks don't change the count, so each mod numbers against Bitwig's original method.
+`occurrence` picks one of the target method's matching calls, counting from 1 (the default is 1). Within a mod, it counts the calls left after that mod's earlier hooks on the same call, in manifest order: `occurrence: 1` twice means the first two calls. Other mods' hooks don't change the count, so each mod numbers against Bitwig's original method. Hooks whose `bitwig_versions` don't overlap are alternatives and don't count against each other.
 
-Two mods can reach the same call. BML chains their bridges, in application order, when all of these hold: the call is `INVOKESTATIC`; its return type is a reference type and is also its last parameter's type; each bridge returns exactly that type and takes the call's arguments, each the same type or `java.lang.Object` for a reference; and the hooks are adjacent in the class's application order. Otherwise preparation stops and names both hooks and the method. An occurrence beyond the method's matching calls also stops preparation.
+Two mods can reach the same call. Patchbay chains their bridges, in application order, when all of these hold: the call is `INVOKESTATIC`; its return type is a reference type and is also its last parameter's type; each bridge returns exactly that type and takes the call's arguments, each the same type or `java.lang.Object` for a reference; and the hooks are adjacent in the class's application order. Otherwise preparation stops and names both hooks and the method. An occurrence beyond the method's matching calls also stops preparation.
 
 A raw `owner` / `name` / `descriptor` match remains available for deliberately fixed non-Bitwig JVM calls such as JDK methods.
 
-Raw Bitwig matches should not be used because BML cannot translate them.
+Raw Bitwig matches should not be used because Patchbay cannot translate them.
 
 ### ADD_METHOD
 
@@ -390,7 +476,7 @@ arg2
 ...
 ```
 
-`argN` is a raw JVM local slot. BML's typed-local entry path derives the correct load opcode from the target descriptor and fails on incompatible bridge types.
+`argN` is a raw JVM local slot. Patchbay's typed-local entry path derives the correct load opcode from the target descriptor and fails on incompatible bridge types.
 
 Do not assume all parameters are object references or occupy one JVM local slot.
 
@@ -408,11 +494,11 @@ A helper that uses a non-public Bitwig class, field or method directly (not by r
 "opens": ["listener", "listener.panel"]
 ```
 
-BML translates each target like any other and makes it public in the prepared runtime. Only access flags change; Bitwig's code is not touched. A field or method target names the class that declares it.
+Patchbay translates each target like any other and makes it public in the prepared runtime. Only access flags change; Bitwig's code is not touched. A field or method target names the class that declares it.
 
 A non-public instance method is refused, and preparation fails, when making it public would change which method Bitwig calls: when a supertype declares the same name and descriptor, or a subclass does (for a package-private method, only classes outside its package count). Reach such a method by reflection instead.
 
-The BML mod kit writes `opens` automatically (`modkit/README.md`).
+The Patchbay mod kit writes `opens` automatically (`modkit/README.md`).
 
 ## Fields
 
@@ -480,24 +566,20 @@ A trace-only package is valid with:
 
 Helper JARs contain mod code, not Bitwig/vendor classes.
 
-BML rejects helper JAR entries that shadow classes present in `bitwig.jar`, and rejects helper-entry collisions between active mods.
+Patchbay rejects helper JAR entries that shadow classes present in `bitwig.jar`, and rejects helper-entry collisions between active mods.
 
 Compile-time Bitwig stubs must not be packaged into `helper.jar`.
 
 ## Public compatibility data
 
-This BML line ships only the physical equivalence information needed for runtime translation.
-
-Mapping evidence and research notes are not part of the runtime package.
-
-Same-build `EXACT` use bypasses compatibility lookup. Cross-build `MAPPED` use consults anonymous physical-equivalence groups.
+The map packs hold only what translation needs: each source build's names and their counterparts in the target build. `docs/maps.md` describes the format. A mod built against the installed build (`EXACT`) is used as written, without the map's remaps.
 
 ---
 
 ## Optional `mod` metadata: area, homepage, documentation, tags
 
 Four **optional** fields inside the `mod` object (v2, and v3 `package_type: mod`)
-describe the mod to the window. No existing mod must be changed:
+describe the mod to the window:
 
 - `area`: the part of Bitwig the mod belongs to, 1 to 60 characters. The window
   groups mods by area (ignoring case), then by name. Without it the area is the
@@ -532,14 +614,11 @@ This is an **illustrative fragment**, not a full valid manifest. The
 `mod.documentation` value is a resource ID referring to a declared package-local
 Markdown `file`; `.md` or `media_type: text/markdown` is expected. Absence of a
 documentation declaration is normal. An optional missing documentation file
-is a non-blocking warning in this build and is not bound to the helper;
-unsafe resource paths remain blocking. The window shows the README as text
-(headings, lists, quotes, code, links that ask before opening); images are left
-out. `mod.tags` is a list of simple nonblank labels (max 80 characters per
+is a non-blocking warning and is not bound to the helper;
+unsafe resource paths remain blocking. The window shows the README's
+headings, lists, quotes, code, links (it asks before opening one) and images: PNG,
+JPEG or GIF, by a relative path inside the mod's folder. Nothing is loaded from
+the network; any other image shows as its alt text. `mod.tags` is a list of simple nonblank labels (max 80 characters per
 label), which the window's search finds, compared case-insensitively.
 
-These metadata extensions do not introduce Manifest v3, independent components,
-new resource purposes or changes to EXISTING Bitwig physical target resolution.
-The authoritative installed v2 schema for **this preview** is
-`loader/mod.schema.json`. The project Documentation Agent maintains the
-canonical BML reference separately.
+The schema for v2 is `loader/mod.schema.json`.

@@ -3,8 +3,8 @@
 the map): IntermediateOld.oldName must become IntermediateNew.newName via the H rows."""
 from pathlib import Path
 import os,subprocess,tempfile,zipfile
-# BML_LOADER_ROOT: a built loader's loader/ folder (the tool jars are build outputs, not in src/)
-ROOT=Path(os.environ.get('BML_LOADER_ROOT',Path(__file__).resolve().parents[1]))
+# PATCHBAY_LOADER_ROOT: a built loader's loader/ folder (the tool jars are build outputs, not in src/)
+ROOT=Path(os.environ.get('PATCHBAY_LOADER_ROOT',Path(__file__).resolve().parents[1]))
 def run(*args):
  p=subprocess.run([str(a) for a in args],capture_output=True,text=True)
  if p.returncode:raise RuntimeError('FAILED: '+' '.join(map(str,args))+'\n'+p.stdout+'\n'+p.stderr)
@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(prefix='bml-bitwig-owned-') as tmp:
  (d/'map.tsv').write_text('C\tGrandOld\tGrandNew\nC\tIntermediateOld\tIntermediateNew\nM\tGrandOld\toldName\t()I\tGrandNew\tnewName\t()I\n'
                           'H\tIntermediateOld\tGrandOld\nH\tGrandOld\tjava/lang/Object\n')
  (d/'none.tsv').write_text('')
- out=run('java','-jar',ROOT/'tools/bitwig-helper-remapper.jar',d/'helper.jar',d/'remapped.jar',d/'map.tsv',d/'none.tsv',d/'report.txt')
+ out=run('java','-jar',ROOT/'tools/patchbay-helper-remapper.jar',d/'helper.jar',d/'remapped.jar',d/'map.tsv',d/'none.tsv',d/'report.txt')
  assert 'helper_inherited_calls_translated=1' in out,out
  write('GrandNew.java','public class GrandNew { public int newName(){ return 42; } }')
  write('IntermediateNew.java','public class IntermediateNew extends GrandNew {}')

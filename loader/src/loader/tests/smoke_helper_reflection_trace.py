@@ -3,11 +3,11 @@ import os
 import tempfile, subprocess, zipfile
 ROOT=Path(__file__).resolve().parents[2]
 def run(*cmd,expect=0):
- r=subprocess.run(list(map(str,cmd)),capture_output=True,text=True,env=dict(os.environ,BML_TRACE_ENABLED="1",BML_SESSION_ROOT=os.environ.get("BML_REFLECTION_TEST_ROOT",os.getcwd())))
+ r=subprocess.run(list(map(str,cmd)),capture_output=True,text=True,env=dict(os.environ,BML_TRACE_ENABLED="1",BML_SESSION_ROOT=TRACE))
  if r.returncode!=expect:raise RuntimeError(str(cmd)+'\n'+r.stdout+'\n'+r.stderr)
  return r.stdout+r.stderr
 with tempfile.TemporaryDirectory() as td:
- p=Path(td);(p/'src/one').mkdir(parents=True);(p/'src/two').mkdir(parents=True)
+ p=Path(td);TRACE=str(p/'session');(p/'session').mkdir();(p/'src/one').mkdir(parents=True);(p/'src/two').mkdir(parents=True)
  (p/'src/one/NewOne.java').write_text('package one; public class NewOne { public String newName(int x){return "A";} public int newField=7; }')
  (p/'src/two/NewTwo.java').write_text('package two; public class NewTwo { public String secondName(int x){return "B";} public int secondField=8; }')
  (p/'src/Probe.java').write_text('''public class Probe {
@@ -36,18 +36,18 @@ M\told/Two\tmethod\t(I)Ljava/lang/String;\ttwo/NewTwo\tsecondName\t(I)Ljava/lang
 F\told/One\tfield\tI\tone/NewOne\tnewField\tI
 F\told/Two\tfield\tI\ttwo/NewTwo\tsecondField\tI
 ''')
- output=run('java','-jar',ROOT/'loader/tools/bitwig-helper-remapper.jar',p/'original.jar',p/'prepared.jar',p/'map.tsv',p/'missing.tsv',p/'report.txt')
+ output=run('java','-jar',ROOT/'loader/tools/patchbay-helper-remapper.jar',p/'original.jar',p/'prepared.jar',p/'map.tsv',p/'missing.tsv',p/'report.txt')
  assert 'runtime_reflection_bridge_calls=' in output
- result=run('java','-Xverify:all','-cp',str(p/'prepared.jar')+':'+str(p/'classes'),'Runner')
+ result=run('java','-Xverify:all','-cp',str(p/'prepared.jar')+os.pathsep+str(p/'classes'),'Runner')
  assert 'AB78' in result,result
- log=Path(os.environ.get('BML_REFLECTION_TEST_ROOT',os.getcwd()))/'reflection-bridge.tsv'
+ log=Path(TRACE)/'reflection-bridge.tsv'
  assert log.exists(), 'Debug trace did not reach session folder'
  lines=log.read_text().splitlines()
  assert any('getMethod' in x and 'method' in x and 'newName' in x for x in lines), lines
  assert any('getField' in x and 'field' in x and 'newField' in x for x in lines), lines
  assert any('intentionalMissingMethod' in x and 'NoSuchMethodException' in x for x in lines), lines
  before=log.read_bytes()
- normal=subprocess.run(['java','-Xverify:all','-cp',str(p/'prepared.jar')+':'+str(p/'classes'),'Runner'],
+ normal=subprocess.run(['java','-Xverify:all','-cp',str(p/'prepared.jar')+os.pathsep+str(p/'classes'),'Runner'],
      capture_output=True,text=True,env=dict(os.environ,BML_TRACE_ENABLED='0',BML_SESSION_ROOT=str(log.parent)))
  assert normal.returncode==0 and 'AB78' in normal.stdout,normal.stdout+normal.stderr
  assert before==log.read_bytes(), 'Debug-disabled run wrote reflection trace'

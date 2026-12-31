@@ -1,0 +1,106 @@
+/* Framework: Shell's Shell-control kit: what isn't in the shared editor core's stylesheet. */
+#paste-text { width: 100%; height: 340px; font: 12px var(--mono); }
+
+/* ---------- preview: the framework's boxes in layout units (1 px = 1 unit; scaled as a whole) ---------- */
+.pv-toolbar { display: flex; align-items: center; gap: 4px; padding: 0 4px; align-self: stretch; flex: none; }
+.pv-tbicon { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #f58315; flex: none; }
+.pv-search { flex: 1; height: 21px; display: flex; align-items: center; gap: 4px; padding: 0 5px; color: #c5c5c5; font: 10px Lato, sans-serif; border-radius: 2px; min-width: 40px; }
+.pv-arrow { color: #c5c5c5; font: 10px Lato, sans-serif; }
+.pv-padded { display: flex; flex: none; }
+.pb { display: flex; flex: none; }
+.pb-v { flex-direction: column; }
+.pb-h { flex-direction: row; }
+.pb > * { flex: none; }
+.pv-spacer { flex: none; }
+/* a spacer item: its share of the spare length, drawn faint and dashed (outline and background take no space) */
+.pv-spaceritem { flex: 1 1 0; align-self: stretch; min-width: 0; min-height: 0; outline: 1px dashed rgba(255, 255, 255, .28); outline-offset: -1px; background: repeating-linear-gradient(45deg, rgba(255, 255, 255, .05) 0 3px, transparent 3px 6px); }
+.pv-divider { flex: none; }
+.pv-canvas { position: relative; overflow: hidden; flex: none; }
+.pv-placed { position: absolute; }
+.pv-placed:not(.pv-shape) { overflow: hidden; } /* Bitwig cuts an item at its box: so does the preview */
+.pv-placed > .pv-handle { right: 0; bottom: 0; } /* inside the cut */
+/* a control with alternatives: drawn with its own parameter, marked at its top right (the designer only) */
+.pv-alt { position: relative; }
+.pv-placed.pv-alt { position: absolute; }
+.pv-alt::after { content: "⇄"; position: absolute; top: -2px; right: -1px; font: 600 8px/1 sans-serif; color: var(--accent, #f2913a); pointer-events: none; }
+.pv-shape { pointer-events: none; }
+.pv-shape.pv-placed { pointer-events: auto; } /* a box or line on a canvas: pressed on its empty area, it is selected */
+.pv-sectionline { position: absolute; } /* a canvas's sections drawn as lines (lines: true) */
+.pv-sectionfill { position: absolute; } /* a band's, column's or row's background, under the lines and items */
+.pv-boxes .pv-canvas { outline: 1px dashed rgba(199, 155, 234, .75); outline-offset: -0.5px; }
+.pv-bg { display: flex; flex: none; }
+.pv-unknown-colour { background: repeating-linear-gradient(45deg, rgba(255,255,255,.08) 0 3px, transparent 3px 6px); }
+.pv-empty { font-size: 8px; color: #777; border: 1px dashed #666; padding: 1px 3px; }
+.pv-bad { width: 12px; height: 12px; background: #e0584e; }
+.pv-missing { outline: 1px dashed var(--error); outline-offset: 1px; }
+.pv-col:hover, .pv-body [data-path]:not(.pv-col):not(.pb):hover { box-shadow: 0 0 0 1px rgba(74, 163, 223, .5); }
+
+/* ---------- the preview's guides (layout units; the stage scales them with the preview) ---------- */
+.pv-zone-free { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, rgba(120, 200, 120, .07) 0 4px, transparent 4px 8px); border-top: 1px dashed rgba(120, 200, 120, .45); pointer-events: none; font: 7px var(--ui); color: rgba(150, 220, 150, .8); padding: 2px 4px; box-sizing: border-box; }
+.pv-zone-over { position: absolute; left: 0; right: 0; background: rgba(224, 88, 78, .28); border-top: 1px solid #e0584e; pointer-events: none; font: 7px var(--ui); color: #ffb0a8; padding: 2px 4px; box-sizing: border-box; }
+.pv-zone-line { position: absolute; left: 0; right: 0; border-top: 1px dashed #e0584e; pointer-events: none; }
+.pv-zoom-badge { position: absolute; right: 3px; font: 7px var(--ui); color: #1b1b1b; background: #e8b547; padding: 1px 4px; border-radius: 2px; pointer-events: none; z-index: 2; }
+.pv-zones { position: absolute; top: 0; width: 170px; pointer-events: auto; font: 7px var(--ui); }
+.pv-zone { position: absolute; left: 0; width: 8px; border: 1px solid; border-left: none; box-sizing: border-box; cursor: help; }
+.pv-zone-text { position: absolute; left: 16px; transform: translateY(-50%); white-space: nowrap; color: #c8c8cc; cursor: help; }
+.pv-zone-lead { position: absolute; left: 11px; width: 0; border-left: 1px solid #55555b; }
+.pv-zone.z-bitwig { border-color: #8a8a90; } .pv-zone-text.z-bitwig { color: #9a9aa0; }
+.pv-zone.z-pad { border-color: #55555b; } .pv-zone-text.z-pad { color: #7d7d84; font-size: 6px; }
+.pv-zone.z-title { border-color: #4aa3df; }
+.pv-zone.z-cols { border-color: #f2913a; }
+.pv-zone.z-foot { border-color: #c79bea; }
+.pv-zone.z-free { border-color: #78c878; border-style: dashed; } .pv-zone-text.z-free { color: #96dc96; }
+.pv-zone.z-over { border-color: #e0584e; } .pv-zone-text.z-over { color: #ff9a90; font-weight: 600; }
+.pv-zone-total { position: absolute; left: 96px; transform: translateY(-50%); font: 600 7px var(--ui); color: #d8d8da; white-space: nowrap; cursor: help; }
+.pv-boxes .pv-col { outline: 1px dashed rgba(242, 145, 58, .75); outline-offset: -0.5px; }
+.pv-boxes .pv-row, .pv-boxes .pb-h { outline: 1px dashed rgba(120, 200, 120, .6); outline-offset: -0.5px; }
+.pv-boxes .pv-fix, .pv-boxes .pv-knob, .pv-boxes .pv-text { outline: 1px dotted rgba(74, 163, 223, .7); outline-offset: -0.5px; }
+.basics { width: min(680px, 92vw); max-height: 86vh; overflow: auto; }
+.basics p, .basics li { color: #c8c8cc; line-height: 1.5; }
+.basics h3 { border-top: none; padding-top: 4px; }
+.basics code { font-family: var(--mono); color: #e8c547; }
+.pv-zones-head { position: absolute; top: -14px; left: 0; font: 600 7px var(--ui); color: #e8e8ea; white-space: nowrap; cursor: help; }
+.pv-padbox { display: flex; flex: none; box-sizing: border-box; }
+.pv-boxes .pv-padbox { box-shadow: inset 0 0 0 1px rgba(199, 155, 234, .55); }
+.pv-padded { position: relative; }
+.pv-stripe { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; }
+#inspector h3.flash { color: var(--accent); transition: color .3s; }
+.pv-tbtab, .pv-tbbtn { width: 13px; height: 13px; border-radius: 2px; background: #555; flex: none; }
+.pv-tbbtn { border-radius: 50%; }
+.pv-toolbar .maybe { opacity: .35; outline: 1px dashed #888; outline-offset: 1px; }
+.pv-arrow { display: flex; align-items: center; justify-content: center; color: #c5c5c5; font: 11px Lato, sans-serif; flex: none; }
+.pv-titlefill { flex: 1; }
+/* Bitwig's plug-in body pads its content 4 px each side at 150% (outside the width the framework keeps): the device's
+   frame draws it above, under and right of the body (right of the bar too); left, between the strip and the panel, here */
+.pv-device > .pv-body { padding: 0 0 0 2.667px; }
+.pv-main { display: flex; align-items: stretch; flex: 1; align-self: stretch; } /* the page area and the bar beside it, the body's full height */
+.pv-rightbar { display: flex; flex-direction: column; align-items: center; box-sizing: content-box; flex: none; }
+.pv-main > .pv-padded { flex: 1; }
+.pv-barbtn { flex: none; display: flex; align-items: center; justify-content: center; border-radius: 3px; color: #c5c5c5; font: 11px Lato, sans-serif; box-sizing: border-box; }
+.pv-barbtn.tab { border: 2px solid #f58315; border-radius: 50%; transform: scale(.6); }
+.pv-barbtn.maybe { background: #555; opacity: .35; outline: 1px dashed #888; outline-offset: 1px; transform: scale(.6); }
+.pv-dropdown.dd-borderless { background: transparent !important; border-color: transparent !important; }
+.pv-dropdown.dd-accent { color: var(--accent) !important; }
+.pv-dropdown.dd-flat { background: #4a4a4a !important; border-color: transparent !important; }
+.pv-dropdown.dd-underline { background: transparent !important; border-color: transparent !important; border-bottom-color: #8a8a8a !important; border-radius: 0; }
+.pv-dropdown.dd-stepper .pv-caret::before { content: "‹ "; }
+.pv-barbtn.list { color: #d8d8d8; font-size: 13px; }
+.bar-order { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+.bar-order-row { display: flex; gap: 3px; align-items: center; font-size: 11px; }
+.bar-order-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-order-row.implied span { color: var(--muted); font-style: italic; }
+.bar-order-row button { padding: 0 5px; }
+.pv-barbtn[data-view] { cursor: pointer; }
+.pv-barbtn.lit { box-shadow: 0 0 0 1px #f58315; background: rgba(245, 131, 21, .18); }
+.pv-pagesarea { position: relative; flex: 1; display: flex; align-items: flex-start; min-width: 0; } /* the layout keeps its own height: the bar is beside it */
+.pv-pagesarea > .pv-padded { flex: 1; }
+.pv-otherview { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 2px; overflow: hidden; }
+.mode-parts-head { display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; color: #b0b0b5; font-size: 12px; }
+.mode-parts-head button { margin-left: auto; }
+.mix-value { min-width: 82px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.pv-tall { display: flex; flex-direction: column; flex: 1; }
+.pv-zone-text.pickable { cursor: pointer; text-decoration: underline dotted; }
+/* SectionEdges: the page's section backgrounds, painted by the body under everything in it, out to its edge */
+.pv-body { isolation: isolate; }
+.pv-edgefills { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.pv-edgefill { position: absolute; }

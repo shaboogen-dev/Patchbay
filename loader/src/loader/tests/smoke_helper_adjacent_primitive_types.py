@@ -5,7 +5,7 @@ Independent synthetic Java classes, plus original Compact helper bytecode.
 from pathlib import Path
 import os,subprocess,tempfile
 ROOT=Path(__file__).resolve().parents[2]
-REMAP=ROOT/'loader/tools/bitwig-helper-remapper.jar'
+REMAP=ROOT/'loader/tools/patchbay-helper-remapper.jar'
 
 def run(*cmd):
     p=subprocess.run(list(map(str,cmd)),text=True,capture_output=True)
@@ -54,7 +54,7 @@ public class Driver {
         compact=ROOT/'mods/compact-expanded-groups/helper.jar'
         physical=ROOT/'loader/compatibility/remap/windows-6.1.3__windows-6.1.4.tsv.gz'
         real=d/'compact-remapped.jar';run('java','-jar',REMAP,compact,real,physical,d/'none.tsv',d/'real-report.txt')
-        j=run('javap','-c','-p','-s','-classpath',real,'BmlCompactExpandedGroups')
+        j=run('javap','-c','-p','-s','-classpath',real,'patchbay.mods.compact_expanded_groups.BmlCompactExpandedGroups')
         assert 'DDLcom/bitwig/base/geom/DlD;Z)V' in j
         assert 'DDLcom/bitwig/base/geom/mTn;Z)V' not in j
         assert 'descriptor: ([Ldve;)Ldve;' in j

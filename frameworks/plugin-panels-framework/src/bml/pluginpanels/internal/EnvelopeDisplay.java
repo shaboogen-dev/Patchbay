@@ -8,7 +8,6 @@ import bitwig.obf.dve; // a widget
 import bitwig.obf.eeY; // a theme colour
 import bitwig.obf.foz; // a listener
 import bitwig.obf.iok; // a colour
-import bitwig.obf.uUk; // a plug-in parameter
 import bml.pluginpanels.internal.Layouts.Envelope;
 import bml.pluginpanels.internal.Layouts.Segment;
 import com.bitwig.base.geom.tfK; // a widget size (width, height)
@@ -21,7 +20,7 @@ import com.bitwig.graphics.SYo; // Bitwig's drawing surface
  * layout's value mappings (linear or log), fitted to the width; the sustain level is its parameter's
  * normalised value, held for a fixed share of the width (all of it when every time is 0). It listens to each parameter's value and
  * repaints on a change (nothing per frame); listening starts when it is first painted and stops when
- * it is taken off screen or disposed. Its size is the layout's, fixed: a change never lays the panel
+ * it is taken off screen or disposed. Its size is the layout's, fixed: a change never lays the shell
  * out again. A parameter the plug-in doesn't have (with {@code min_resolved} under 100) leaves the
  * display empty.
  *
@@ -36,25 +35,25 @@ final class EnvelopeDisplay extends dve {
     private static final double DOT = 2;       // breakpoint radius, layout units
 
     private final Envelope envelope;
-    private final uUk[] params; // per segment; null when the plug-in doesn't have it
+    private final Param[] params; // per segment; null when the plug-in doesn't have it
     private final eeY line, fill, display; // null: the text colour (line, fill) or no background (display)
     private final boolean empty;
     private final foz changed = event -> repaintSoon();
     private boolean listening;
     private volatile boolean repaintQueued;
 
-    private EnvelopeDisplay(Envelope envelope, uUk[] params, eeY line, eeY fill, eeY display) {
+    private EnvelopeDisplay(Envelope envelope, Param[] params, eeY line, eeY fill, eeY display) {
         this.envelope = envelope;
         this.params = params;
         this.line = line;
         this.fill = fill;
         this.display = display;
         boolean missing = false;
-        for (uUk p : params) missing |= p == null;
+        for (Param p : params) missing |= p == null;
         this.empty = missing;
     }
 
-    static EnvelopeDisplay create(Envelope envelope, uUk[] params, eeY line, eeY fill, eeY display, long width, long height) {
+    static EnvelopeDisplay create(Envelope envelope, Param[] params, eeY line, eeY fill, eeY display, long width, long height) {
         EnvelopeDisplay d = new EnvelopeDisplay(envelope, params, line, fill, display);
         d.H_(); // Bitwig's initialisation
         d.a_(FreeSize.exactly(width));  // fixed width
@@ -67,7 +66,7 @@ final class EnvelopeDisplay extends dve {
         return tfK.cfM(); // no minimum
     }
 
-    /** No maximum: a widget's default maximum is zero, and a fixed size is clamped to it (see {@link NeedleMeter#nj_}). */
+    /** No maximum: a widget's default maximum is zero, and a fixed size is clamped to it (Bitwig clamps a fixed size between a widget's preferred and maximum size). */
     @Override
     public tfK nj_() {
         return tfK.MRY(); // unbounded
@@ -87,13 +86,13 @@ final class EnvelopeDisplay extends dve {
 
     private void start() {
         if (listening || empty) return;
-        for (uUk p : params) p.cfM(changed); // value listener
+        for (Param p : params) p.listen(changed); // value listener
         listening = true;
     }
 
     private void stop() {
         if (!listening) return;
-        for (uUk p : params) p.MRY(changed);
+        for (Param p : params) p.unlisten(changed);
         listening = false;
     }
 
@@ -150,7 +149,7 @@ final class EnvelopeDisplay extends dve {
         double left = m, right = w - m, top = m, bottom = h - m;
         if (right - left < 2 || bottom - top < 2) return;
         double[] values = new double[params.length];
-        for (int i = 0; i < values.length; i++) values[i] = Plugin.normalized(params[i]);
+        for (int i = 0; i < values.length; i++) values[i] = params[i].normalized();
         double[][] pts = points(envelope, values, right - left);
         iok ink = line != null ? line.cfM(this) : e3y().cfM(this); // the theme's colour, else its text colour
         iok area = fill != null ? fill.cfM(this) : ink.cfM(0.2F);

@@ -55,7 +55,7 @@ public interface View {
      * other side panels' buttons and the view buttons' clicks (click shows it alone, again hides it;
      * Cmd/Ctrl-click adds or removes it). Where a layout mod has made side columns of the browser
      * side's panels, it is one more of them, after theirs. It stays beside the browser side when the
-     * side is moved (Panel: Choose Sides). Default false.
+     * side is moved (the framework's Browser panel side option). Default false.
      */
     View sideColumn(boolean column);
 

@@ -1,4 +1,4 @@
-package dev.bitwigre.loader;
+package patchbay.loader.tools;
 
 import java.io.*;
 import java.nio.file.*;
@@ -145,6 +145,32 @@ public final class TypedLocalPatcher {
     }
 
     private static int addU2(int v,int delta,String what)throws IOException{int n=v+delta;if(n<0||n>0xffff)throw new IOException(what+" offset overflow: "+v+" + "+delta);return n;}
+    /** Moves one verification_type_info at o past itself; an Uninitialized(offset) one, which names the bytecode offset of
+     *  its NEW instruction, gets delta added to that offset in place. */
+    private static int shiftVerificationType(byte[] x,int o,int delta)throws IOException{
+        if(o>=x.length)throw new EOFException("truncated verification_type_info");int tag=u1(x,o++);
+        if(tag==7||tag==8){if(o+2>x.length)throw new EOFException("truncated verification_type_info payload");if(tag==8){byte[]v=p2(addU2(u2(x,o),delta,"StackMapTable uninitialized"));x[o]=v[0];x[o+1]=v[1];}o+=2;}
+        else if(tag>8)throw new IOException("invalid verification_type_info tag "+tag);
+        return o;
+    }
+    /** Every frame's Uninitialized(offset) entries, in locals and on the stack, shifted by delta (in place: their size doesn't change).
+     *  Code inserted before the first instruction moves every NEW, so a frame naming one must follow it. */
+    static void shiftUninitialized(byte[] x,int delta)throws IOException{
+        if(x.length<2)throw new EOFException("truncated StackMapTable");int count=u2(x,0),o=2;
+        for(int i=0;i<count;i++){
+            if(o>=x.length)throw new EOFException("truncated StackMapTable frame");int ft=u1(x,o++);
+            if(ft<=63){}
+            else if(ft<=127)o=shiftVerificationType(x,o,delta);
+            else if(ft==247){o+=2;o=shiftVerificationType(x,o,delta);}
+            else if(ft>=248&&ft<=251)o+=2;
+            else if(ft>=252&&ft<=254){o+=2;for(int k=0;k<ft-251;k++)o=shiftVerificationType(x,o,delta);}
+            else if(ft==255){
+                if(o+4>x.length)throw new EOFException("truncated full_frame");o+=2;int nl=u2(x,o);o+=2;for(int k=0;k<nl;k++)o=shiftVerificationType(x,o,delta);
+                if(o+2>x.length)throw new EOFException("truncated full_frame");int ns=u2(x,o);o+=2;for(int k=0;k<ns;k++)o=shiftVerificationType(x,o,delta);
+            }else throw new IOException("reserved StackMapTable frame type "+ft);
+        }
+        if(o!=x.length)throw new IOException("StackMapTable has "+(x.length-o)+" trailing bytes");
+    }
     private static byte[] shiftFirstStackMapFrame(byte[] info,int delta)throws IOException{
         if(info.length<2)throw new EOFException("truncated StackMapTable");int count=u2(info,0);if(count==0)return info;if(info.length<3)throw new EOFException("truncated first StackMapTable frame");int ft=u1(info,2);
         ByteArrayOutputStream out=new ByteArrayOutputStream();out.write(info,0,2);
@@ -158,7 +184,7 @@ public final class TypedLocalPatcher {
         byte[] x=Arrays.copyOf(info,info.length);
         if("LineNumberTable".equals(name)){if(x.length<2)throw new EOFException();int n=u2(x,0),o=2;for(int i=0;i<n;i++,o+=4){if(o+4>x.length)throw new EOFException();byte[]v=p2(addU2(u2(x,o),delta,name));x[o]=v[0];x[o+1]=v[1];}return x;}
         if("LocalVariableTable".equals(name)||"LocalVariableTypeTable".equals(name)){if(x.length<2)throw new EOFException();int n=u2(x,0),o=2;for(int i=0;i<n;i++,o+=10){if(o+10>x.length)throw new EOFException();byte[]v=p2(addU2(u2(x,o),delta,name));x[o]=v[0];x[o+1]=v[1];}return x;}
-        if("StackMapTable".equals(name))return shiftFirstStackMapFrame(x,delta);
+        if("StackMapTable".equals(name)){shiftUninitialized(x,delta);return shiftFirstStackMapFrame(x,delta);}
         if("RuntimeVisibleTypeAnnotations".equals(name)||"RuntimeInvisibleTypeAnnotations".equals(name))throw new IOException("INSERT_AT_ENTRY does not support offset-bearing Code attribute "+name);
         return x;
     }

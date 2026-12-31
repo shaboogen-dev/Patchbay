@@ -15,6 +15,8 @@ import bml.preferences.Section;
 public final class PanelSettings implements PreferenceProvider {
     @Override
     public void declare(Preferences preferences) {
+        InterfaceOptions.declare(preferences); // Settings > Appearance
+        PanelScales.declareSettings(preferences); // Settings > Appearance, last: Bitwig's main panels
         Section section = null;
         for (Registry.Declared view : Registry.all()) { // Bitwig panels by class, then layout mods' Bitwig views, then the mods' own
             if (!view.scalable || !view.listed) continue;

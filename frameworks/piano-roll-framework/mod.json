@@ -4,7 +4,7 @@
     "id": "piano-roll-framework",
     "name": "Framework: Piano Roll",
     "area": "Framework",
-    "version": "0.2.0-dev.1",
+    "version": "1.0.0",
     "author": "shaboogen",
     "description": "Lets mods read the notes selected in a note editor, preview a change as Bitwig's own preview notes, and apply it as one Undo step",
     "documentation": "readme"

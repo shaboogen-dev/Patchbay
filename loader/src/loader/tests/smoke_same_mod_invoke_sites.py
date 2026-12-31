@@ -7,17 +7,12 @@ No Bitwig files or private mod files are needed.
 """
 import hashlib,json,os,shutil,tempfile
 from pathlib import Path
-from smoke_java_preparer import SRC,command,dump
+from smoke_java_preparer import command,dump,install,bitwig,builds
 
 def main():
  with tempfile.TemporaryDirectory(prefix='bml-same-mod-sites-') as d:
-  t=Path(d);root=t/'bml';ldr=root/'loader';mods=root/'mods';mods.mkdir(parents=True)
-  shutil.copytree(SRC/'loader',ldr,ignore=shutil.ignore_patterns('build','mod-runtime','tests','build-invoke'))
-  bin=t/'bitwig/bin';bin.mkdir(parents=True)
-  jre=t/'bitwig/jre/bin';jre.mkdir(parents=True)
-  java=shutil.which('java');assert java
-  if os.name=='nt':shutil.copy2(java,jre/'java.exe')
-  else:(jre/'java').symlink_to(java)
+  t=Path(d);root,ldr,mods=install(t)
+  bin=bitwig(t)
   source=t/'source/example';source.mkdir(parents=True)
   (source/'Button.java').write_text('''package example;
 public class Button {
@@ -37,7 +32,7 @@ public class Page {
 }''')
   command(['javac','--release','21','-d',t/'classes',source/'Button.java',source/'Page.java'])
   command(['jar','cf',bin/'bitwig.jar','-C',t/'classes','.'])
-  builds=ldr/'compatibility/builds.json';data=json.loads(builds.read_text());next(b for b in data['builds'] if b['build_key']=='windows-6.1.3')['bitwig_jar_sha256']=hashlib.sha256((bin/'bitwig.jar').read_bytes()).hexdigest();dump(builds,data)
+  builds(ldr,bin/'bitwig.jar')
   helper=t/'helper/demo';helper.mkdir(parents=True)
   (helper/'Bridge.java').write_text('''package demo;import example.Button;
 public final class Bridge {
@@ -57,7 +52,7 @@ public final class Bridge {
     hooks.append({'id':name,'target':'render','transform':'REPLACE_INVOKE',
       'match':{'opcode':'INVOKEVIRTUAL','target':target,'occurrence':1},
       'bridge':{'method':method,'descriptor':desc,'args':[]}})
-  manifest={'manifest_version':2,'mod':{'id':'page-buttons','name':'Page Buttons','version':'1.0.0','author':'BML','description':'Sequential invocation site fixture'},
+  manifest={'manifest_version':2,'mod':{'id':'page-buttons','name':'Page Buttons','version':'1.0.0','author':'Patchbay','description':'Sequential invocation site fixture'},
    'built_against':{'bitwig_version':'6.1.3','platform':'windows','architecture':'x64'},
    'helper':{'jar':'helper.jar','class':'demo.Bridge'},
    'targets':{'render':{'kind':'method','owner':'example/Page','name':'render','descriptor':'()V'},
@@ -65,7 +60,7 @@ public final class Bridge {
               'visible':{'kind':'method','owner':'example/Button','name':'setVisible','descriptor':'(Z)V'}},
    'hooks':hooks,'trace_targets':[]}
   dump(mod/'mod.json',manifest)
-  cmd=['java','-cp',ldr/'app/bml-control.jar','dev.bitwigre.bml.JavaPreparer','--loader-root',ldr,'--bitwig-bin',bin,'--mods-root',mods]
+  cmd=['java','-cp',ldr/'app/patchbay.jar','patchbay.loader.JavaPreparer','--loader-root',ldr,'--bitwig-bin',bin,'--mods-root',mods]
   p=command(cmd);assert 'PREPARE_OK' in p.stdout and 'transforms=4' in p.stdout,p.stdout
   rt=ldr/'mod-runtime'
   report=(rt/'transform-report.txt').read_text()
@@ -88,7 +83,7 @@ public final class Bridge {
 }''')
   command(['javac','--release','21','-d',t/'classes',source/'Button.java',source/'Page.java'])
   command(['jar','cf',bin/'bitwig.jar','-C',t/'classes','.'])
-  next(b for b in data['builds'] if b['build_key']=='windows-6.1.3')['bitwig_jar_sha256']=hashlib.sha256((bin/'bitwig.jar').read_bytes()).hexdigest();dump(builds,data)
+  builds(ldr,bin/'bitwig.jar')
   failed=command(cmd,ok=False)
   assert failed.returncode and 'Invocation match not found' in failed.stdout,failed.stdout
   print('PASS: missing second physical site rejects rather than miscomposing hooks')

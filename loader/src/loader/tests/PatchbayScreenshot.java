@@ -1,4 +1,4 @@
-package dev.bitwigre.bml;
+package patchbay.loader;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -9,7 +9,7 @@ import java.nio.file.*;
 
 /**
  * Renders each page of the Patchbay window to PNG (never starts Bitwig):
- *   java -cp bml-control.jar;tests dev.bitwigre.bml.PatchbayScreenshot <bml root> <out folder> [width height]
+ *   java -cp patchbay.jar;tests patchbay.loader.PatchbayScreenshot <install> <out folder> [width height]
  * Writes mods.png, mods-selected.png, maps.png, errors.png, errors-selected.png, sessions.png,
  * sessions-selected.png, settings.png and reader.png (the first mod with a README). Paints at the screen's own scale.
  */
@@ -63,10 +63,6 @@ public class PatchbayScreenshot {
     static int pickWithReadme(PatchbayWindow w) throws Exception {
         JTable t=(JTable)field(w,"modsTable");
         Object model=t.getModel();Method get=model.getClass().getDeclaredMethod("get",int.class);get.setAccessible(true);
-        for(int i=0;i<t.getRowCount();i++){
-            PackageInventory.Entry e=(PackageInventory.Entry)get.invoke(model,i);
-            if(e.documentation!=null&&!e.groups.isEmpty())return i;
-        }
         for(int i=0;i<t.getRowCount();i++)if(((PackageInventory.Entry)get.invoke(model,i)).documentation!=null)return i;
         return 0;
     }
@@ -74,7 +70,7 @@ public class PatchbayScreenshot {
         JTable t=(JTable)field(w,table);if(t.getRowCount()>row)t.setRowSelectionInterval(row,row);
     }
     static void activate(PatchbayWindow w,String page) throws Exception {
-        Class<?> pages=Class.forName("dev.bitwigre.bml.PatchbayWindow$Page");
+        Class<?> pages=Class.forName("patchbay.loader.PatchbayWindow$Page");
         Method m=PatchbayWindow.class.getDeclaredMethod("activate",pages);m.setAccessible(true);
         m.invoke(w,Enum.valueOf(pages.asSubclass(Enum.class),page));
     }

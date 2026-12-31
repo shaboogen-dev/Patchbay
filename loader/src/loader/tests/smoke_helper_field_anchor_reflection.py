@@ -2,13 +2,15 @@
 """General bridge regression: inherited reflective methods supplied by field-anchored remaps.
 
 Builds synthetic 6.1.3 and 6.1.4 API stubs, *not* mod patches and *not* Bitwig binaries.
-The real BML 6.1.3→6.1.4 remap is used to prepare the original synthetic helper.
+The remap holds the rows a 6.1.3->6.1.4 map has for them (field-anchored by the mapper): the declaring
+classes' methods are mapped, the subclasses that inherit them only by their class rows.
 """
 from pathlib import Path
-import tempfile,subprocess,zipfile
+import os,tempfile,subprocess,zipfile
 ROOT=Path(__file__).resolve().parents[2]
-REMAP=ROOT/'loader/compatibility/remap/windows-6.1.3__windows-6.1.4.tsv.gz'
-TOOL=ROOT/'loader/tools/bitwig-helper-remapper.jar'
+ROWS=[('C','dsD','dst'),('C','dsz','dsp'),('C','XRh','mgr'),('C','LYu','n1'),
+ ('M','dsD','xwW','()Ljava/util/List;','dst','E3','()Ljava/util/List;'),('M','XRh','IPy','()D','mgr','ODA','()D')]
+TOOL=ROOT/'loader/tools/patchbay-helper-remapper.jar'
 def call(*cmd):
  p=subprocess.run([str(x) for x in cmd],capture_output=True,text=True)
  if p.returncode:raise AssertionError(f'{cmd}\n{p.stdout}\n{p.stderr}')
@@ -38,10 +40,11 @@ with tempfile.TemporaryDirectory(prefix='bml-field-anchor-') as x:
  call('javac','-d',p/'newclasses',*sorted((p/'newsrc').glob('*.java')))
  with zipfile.ZipFile(p/'helper.jar','w') as z:z.write(p/'oldclasses/Probe.class','Probe.class')
  (p/'none.tsv').write_text('')
+ REMAP=p/'remap.tsv';REMAP.write_text(''.join('\t'.join(r)+'\n' for r in ROWS))
  result=call('java','-jar',TOOL,p/'helper.jar',p/'out/helper.jar',REMAP,p/'none.tsv',p/'out/remap.log')
  assert 'warnings=0' in result,result
  assert 'runtime_reflection_bridge_calls=' in result,result
- call('javac','-cp',str(p/'out/helper.jar')+':'+str(p/'newclasses'),'-d',p/'out',p/'Runner.java')
- r=call('java','-Xverify:all','-cp',str(p/'out')+':'+str(p/'out/helper.jar')+':'+str(p/'newclasses'),'Runner')
+ call('javac','-cp',str(p/'out/helper.jar')+os.pathsep+str(p/'newclasses'),'-d',p/'out',p/'Runner.java')
+ r=call('java','-Xverify:all','-cp',str(p/'out')+os.pathsep+str(p/'out/helper.jar')+os.pathsep+str(p/'newclasses'),'Runner')
  assert 'FIELD_ANCHOR_BRIDGE_OK' in r,r
- print('PASS: untouched original helper + BML remapper + mapped native stubs return NEW:42.0')
+ print('PASS: untouched original helper + Patchbay remapper + mapped native stubs return NEW:42.0')

@@ -68,7 +68,7 @@ final class ColumnSplit extends akZ {
     /**
      * Puts its column on the given side (towards the window's edge) and the rest on the other,
      * with the column's side keeping its width or share: after a layout mod moved the edge to the other side
-     * of the window (Panel: Choose Sides swaps the splitters it knows), every column follows. The
+     * of the window (the sides policy, ChoosePanelSides, swaps the splitters it knows), every column follows. The
      * paths don't change (flat under the outer splitter), so widths and visibility stay. Nothing if
      * it is already so.
      */

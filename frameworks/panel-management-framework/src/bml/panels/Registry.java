@@ -18,6 +18,8 @@ import bml.api.Bml;
 /** Every mod's declared views, Bitwig views, Bitwig panels matched by class and layout policies, checked, in their order. */
 final class Registry {
     static final String FRAMEWORK = "panel-management-framework";
+    /** The framework's own sides policy, as it is named in the log. */
+    static final String SIDES = FRAMEWORK + " (sides)";
     static final Bml.Mod LOG = Bml.mod(FRAMEWORK);
     private static final String ID = "[A-Za-z][A-Za-z0-9_]*";
 
@@ -215,6 +217,11 @@ final class Registry {
             add(policy, viewStack);
         }
 
+        @Override
+        public Interface ui() {
+            return Ui.of(modId);
+        }
+
         private void add(LayoutPolicy policy, Boolean viewStack) {
             if (policy == null) return;
             policies.add(policy);
@@ -306,6 +313,14 @@ final class Registry {
         loaded = true;
         List<Declared> own = new ArrayList<>(), bitwig = new ArrayList<>(), byClass = new ArrayList<>();
         List<Policy> allPolicies = new ArrayList<>();
+        List<Declaration> declared = new ArrayList<>();
+        Declaration framework = new Declaration(FRAMEWORK); // the framework's own: Bitwig's main panels' scales
+        try {
+            PanelScales.declare(framework);
+            declared.add(framework);
+        } catch (Throwable t) {
+            LOG.log("the panel scales skipped", t);
+        }
         for (Bml.Registration reg : Bml.registrations(FRAMEWORK)) {
             Declaration d = new Declaration(reg.modId());
             try {
@@ -322,6 +337,9 @@ final class Registry {
                 LOG.log("mod " + reg.modId() + ": views skipped", t);
                 continue;
             }
+            declared.add(d);
+        }
+        for (Declaration d : declared) {
             Set<String> ids = new HashSet<>();
             for (Declared v : d.views) {
                 if (v.sideColumn && v.side == null) {
@@ -345,13 +363,14 @@ final class Registry {
             boolean stackViews = d.views.stream().anyMatch(v -> v.bitwig && v.panelClass == null && v.icon != null); // for policy(p): views for a stack
             for (int i = 0; i < d.policies.size(); i++) {
                 Boolean said = d.viewStacks.get(i);
-                allPolicies.add(new Policy(reg.modId(), d.policies.get(i), said != null ? said : stackViews));
+                allPolicies.add(new Policy(d.modId, d.policies.get(i), said != null ? said : stackViews));
             }
         }
         own.sort(Comparator.comparing((Declared v) -> v.label, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(v -> v.modId)
                 .thenComparing(v -> v.id));
         allPolicies.sort(Comparator.comparing(Policy::modId));
+        allPolicies.add(0, new Policy(SIDES, new SidesPolicy(), false)); // the framework's sides: first, as Choose Sides was
         byClass.sort(Comparator.comparing((Declared v) -> v.modId)); // stable: declaration order within a mod
         views = List.copyOf(own);
         bitwigViews = List.copyOf(bitwig);
@@ -363,5 +382,6 @@ final class Registry {
         policies = List.copyOf(allPolicies);
         LOG.log("views: " + views.size() + ", Bitwig views: " + bitwigViews.size() + ", Bitwig panels by class: " + matched.size()
                 + ", layout policies: " + policies.size());
+        ThemeKeys.current(); // the values in effect, the sides among them, before anything is laid out or built
     }
 }

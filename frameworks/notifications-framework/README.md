@@ -1,13 +1,15 @@
 # Framework: Notifications
 
-Lets a mod tell the user something the way Bitwig does: a short reply in Bitwig's transient notification (a **toast**), a **message** in Bitwig's notification centre (the dot at the top right of the window), or a running **task** there with a status line, a progress bar and Cancel. Plain Java, no Bitwig names, safe from any thread.
+If you only install it, Framework: Notifications changes nothing you see and has no settings: it is there for the mods that need it. They use it to show their messages and progress in Bitwig's own notifications.
+
+It lets a mod tell the user something the way Bitwig does: a short reply in Bitwig's transient notification (a **toast**), a **message** in Bitwig's notification centre (the dot at the top right of the window), or a running **task** there with a status line, a progress bar and Cancel. Plain Java, no Bitwig names, safe from any thread.
 
 What to say, and whether it is a toast, a message or a task, is the mod's choice. A mod can also lay out every row in the notification centre, Bitwig's own included ([Row layouts](#row-layouts)); without such a mod, Bitwig's rows stay exactly as Bitwig draws them.
 
-A mod can also [watch the centre's entries](#watching-the-centre), [take Bitwig's toasts](#taking-toasts) before they are shown, and [show a message row of its own](#message-rows-outside-the-centre) outside the centre. The framework itself changes nothing the user sees: Notifications: History and Notifications: Pop-ups in the Centre are mods built on these.
+A mod can also [watch the centre's entries](#watching-the-centre), [take Bitwig's toasts](#taking-toasts) before they are shown, and [show a message row of its own](#message-rows-outside-the-centre) outside the centre. Notifications: Adjustments is a mod built on these.
 
 - Mod ID: `notifications-framework`
-- Built against Bitwig 6.1.4.
+- Built against Bitwig 6.1.4 (Windows x64). Will map to all Bitwig versions Patchbay supports on Windows, macOS and Linux.
 - Needs no other mod.
 
 ## Using it
@@ -42,7 +44,7 @@ A mod can also [watch the centre's entries](#watching-the-centre), [take Bitwig'
 Notifications.toast("Nothing to tidy: select a device first");
 ```
 
-Bitwig's transient notification, as its own short messages appear. A mod's [toast handler](#taking-toasts) may show it another way (Notifications: Pop-ups in the Centre makes it a message whose title is the part before the first colon), so write it as "Your Mod: what happened".
+Bitwig's transient notification, as its own short messages appear. A mod's [toast handler](#taking-toasts) may show it another way (Notifications: Adjustments can make it a message whose title is the part before the first colon), so write it as "Your Mod: what happened".
 
 ## Messages
 
@@ -61,6 +63,7 @@ Message m = Notifications.message(Severity.ERROR, "Export failed", "The disk is 
         .post();
 
 m.replace("Export failed", "The disk is still full.");  // new words, same options
+m.replace(Severity.INFORMATION, "Export finished", "");   // another severity too
 m.dismiss();                                            // take it away
 ```
 
@@ -69,7 +72,8 @@ m.dismiss();                                            // take it away
 - `dismissAfterSeconds(int)`: removes the message after that many seconds; 0 (default) keeps it.
 - `quiet(boolean)`: a quiet message doesn't open the centre's panel. Default: information is quiet, warnings and errors open it.
 - `action(label, Runnable)`: one button per call, in that order. Clicking runs the `Runnable` on Bitwig's UI thread; the message stays (call `dismiss()` in the action to close it).
-- The text can be empty; the row then shows only the title.
+- The text can be empty; the row then shows only the title. An empty title shows as the text, or as "Notification" when that is empty too.
+- Titles and texts are one run of text: line breaks become spaces, a title is cut at 200 characters and a text (or a task's status line) at 1000.
 - The `Message` handle is safe from any thread. After the user closes the message, or it dismisses itself, `dismiss()` does nothing and `replace(...)` posts it again.
 
 ## Tasks
@@ -142,7 +146,7 @@ public final class TidyRows implements RowProvider {
 }
 ```
 
-**A task row** (`TaskRow`): Bitwig's layout, top to bottom in `column()`, is `titleLine()` (the `spinner()` and the `title()`), `barBox()` (holding the `bar()`), `cancel()` (aligned right), `status()` (one line, cut in the middle when too long) and `subtasks()`; `images()`, when a task has any, sit left of the column in `frame()`. A part the task doesn't have is null. About the task: `task()` (this framework's `Task` handle, or null for a task a mod didn't start through it), `titleText()`, `statusText()`, `hasProgress()`, `progress()` (0 to 1, NaN without a progress value), `cancellable()`, `cancelled()`. Helpers:
+**A task row** (`TaskRow`): Bitwig's layout, top to bottom in `column()`, is `titleLine()` (the `spinner()` and the `title()`), `barBox()` (holding the `bar()`), `cancel()` (aligned right), `status()` (one line, cut in the middle when too long) and `subtasks()`; `images()`, when a task has any, sit left of the column in `frame()`. A part the task doesn't have is null. About the task: `task()` (this framework's `Task` handle, or null for a task a mod didn't start through it), `titleText()`, `statusText()`, `hasProgress()`, `progress()` (0 to 1, NaN without a progress value), `cancellable()`, `cancelled()`. Every row (`Row`) has `widget()` (Bitwig's own widget), `frame()`, `part(widget)` and `newText(text, look)`. Helpers:
 
 - `wrappingStatus(look)`: a new wrapping text that follows the task's status, hidden while it is empty.
 - `barShownWhileRunning()`: the bar stays visible while the row is there, also for tasks Bitwig shows no bar for.
@@ -226,10 +230,10 @@ public final class MyCentre implements CentreProvider, ToastHandler {
 Object row = Notifications.messageRow(Severity.INFORMATION, "Export finished", "14:32 · 12 stems", () -> forget(it));
 ```
 
-Bitwig's own message row with these words, as the centre shows a message and laid out by the message-row styler in use, for a mod that builds its own views with Bitwig's classes (Notifications: History's panel uses it for its rows). The message is never posted: it isn't in the centre and no watcher is told. With a close action the row has a close button that runs it; with null it has none. No action buttons, no auto-dismiss. Call it on Bitwig's UI thread; the result is Bitwig's widget.
+Bitwig's own message row with these words, as the centre shows a message and laid out by the message-row styler in use, for a mod that builds its own views with Bitwig's classes (Notifications: Adjustments's panel uses it for its rows). The message is never posted: it isn't in the centre and no watcher is told. With a close action the row has a close button that runs it; with null it has none. No action buttons, no auto-dismiss. Call it on Bitwig's UI thread; the result is Bitwig's widget.
 
 ## Notes
 
 - While the centre's overlay is hidden (by the dot), tasks and quiet messages leave it hidden (the dot pulses while a task runs and turns the error colour for an error); other messages open it.
 - Bitwig keeps messages only for this session. Messages and tasks are not saved with a project.
-- Every toast and message from every mod goes through one place in the framework, so later changes to how they look or are kept apply to all mods at once.
+- Every toast and message from every mod goes through one place in the framework, so a mod's toast handler or row layout applies to all mods at once.

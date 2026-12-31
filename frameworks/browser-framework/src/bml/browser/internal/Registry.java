@@ -10,7 +10,9 @@ import bml.browser.BrowserProvider;
 import bml.browser.Feature;
 import bml.browser.Features;
 import bml.browser.Scope;
+import bml.browser.SearchAccessory;
 import bml.browser.View;
+import bml.browser.WavetableFolders;
 
 /** Calls every registered provider's {@code declare}, once, in the order the loader lists them (by mod ID). */
 final class Registry {
@@ -55,6 +57,25 @@ final class Registry {
                 public void rebuild(String why) {
                     Rebuild.soon("mod " + modId + ": " + (why == null ? "" : why));
                 }
+
+                @Override
+                public void searchAccessory(String accessoryId, SearchAccessory factory) {
+                    Accessories.declare(modId, accessoryId, factory, false);
+                }
+
+                @Override
+                public void besideSearch(String accessoryId, SearchAccessory factory) {
+                    Accessories.declare(modId, accessoryId, factory, true);
+                }
+
+                private WavetableFolders folders;
+
+                @Override
+                public synchronized WavetableFolders wavetableFolders(java.nio.file.Path store, WavetableFolders.Check check) {
+                    if (store == null || check == null) throw new IllegalArgumentException("wavetable folders need a store and a check");
+                    if (folders != null) throw new IllegalStateException("one set of wavetable folders per mod");
+                    return folders = new WavetableLibrary(modId, store, check);
+                }
             };
             try {
                 Properties p = new Properties();
@@ -72,6 +93,16 @@ final class Registry {
             }
         }
         State.LOG.log("providers: " + count);
+        try {
+            Parts.load(); // the framework's own part options; before the old switches go, which it may keep
+        } catch (Throwable t) {
+            State.LOG.log("parts: applying the part options failed", t);
+        }
+        try {
+            State.removeOldValues(); // after the part options have read them
+        } catch (Throwable t) {
+            State.LOG.log("removing the old stored values failed; tried again next launch", t);
+        }
         Views.loaded();
     }
 }

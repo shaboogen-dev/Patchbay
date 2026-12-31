@@ -4,7 +4,6 @@ import java.util.List;
 
 import bitwig.obf.foz; // a listener
 import bitwig.obf.rMe; // a value a widget can show and set
-import bitwig.obf.uUk; // a plug-in parameter
 import com.bitwig.flt.document.core.master.device.dKO; // a plug-in parameter, as stored (asks the plug-in for value texts)
 
 /**
@@ -31,16 +30,16 @@ final class StepChoice implements rMe {
         }
     }
 
-    private final uUk parameter;
+    private final Param parameter;
     private final Item[] items;
 
-    private StepChoice(uUk parameter, Item[] items) {
+    private StepChoice(Param parameter, Item[] items) {
         this.parameter = parameter;
         this.items = items;
     }
 
     /** The parameter's steps, by its step names. */
-    static StepChoice steps(uUk parameter, String[] names) {
+    static StepChoice steps(Param parameter, String[] names) {
         Item[] items = new Item[names.length];
         for (int i = 0; i < names.length; i++) items[i] = new Item(names.length < 2 ? 0 : i / (double) (names.length - 1), names[i]);
         return new StepChoice(parameter, items);
@@ -51,10 +50,10 @@ final class StepChoice implements rMe {
      * the background; "1", "2", ... until it answers). {@code refresh} runs on Bitwig's UI thread
      * once a name has arrived.
      */
-    static StepChoice pluginTexts(uUk parameter, int count, Runnable refresh) {
+    static StepChoice pluginTexts(Param parameter, int count, Runnable refresh) {
         Item[] items = new Item[count];
         for (int i = 0; i < count; i++) items[i] = new Item(i / (double) (count - 1), Integer.toString(i + 1));
-        if (parameter instanceof dKO stored) {
+        if (parameter.plugin() instanceof dKO stored) {
             for (Item item : items) {
                 stored.nVd(item.value).thenAccept(answer -> { // the plug-in's text for that value
                     String text = answer == null ? "" : answer.toString();
@@ -68,7 +67,7 @@ final class StepChoice implements rMe {
     }
 
     /** A layout's presets: names for chosen values. */
-    static StepChoice presets(uUk parameter, List<Layouts.Choice> choices) {
+    static StepChoice presets(Param parameter, List<Layouts.Choice> choices) {
         Item[] items = new Item[choices.size()];
         for (int i = 0; i < items.length; i++) items[i] = new Item(choices.get(i).value(), choices.get(i).name());
         return new StepChoice(parameter, items);
@@ -79,7 +78,7 @@ final class StepChoice implements rMe {
     }
 
     private Item current() {
-        double v = Plugin.normalized(parameter);
+        double v = parameter.normalized();
         Item best = items[0];
         for (Item item : items) if (Math.abs(item.value - v) < Math.abs(best.value - v)) best = item;
         return best;
@@ -92,11 +91,11 @@ final class StepChoice implements rMe {
 
     @Override
     public void setValue(Object value) {
-        if (!(value instanceof Item item) || Math.abs(Plugin.normalized(parameter) - item.value) < 1e-6) return;
+        if (!(value instanceof Item item) || Math.abs(parameter.normalized() - item.value) < 1e-6) return;
         try {
             Gesture.setNormalized(parameter, item.value);
         } catch (Throwable t) {
-            Panels.report("dropdown-set", "setting " + Plugin.paramName(parameter) + " failed", t);
+            Panels.report("dropdown-set", "setting " + parameter.name() + " failed", t);
         }
     }
 
@@ -112,11 +111,11 @@ final class StepChoice implements rMe {
 
     @Override
     public void addListener(foz listener) {
-        parameter.cfM(listener); // value listener
+        parameter.listen(listener); // value listener
     }
 
     @Override
     public void removeListener(foz listener) {
-        parameter.MRY(listener);
+        parameter.unlisten(listener);
     }
 }

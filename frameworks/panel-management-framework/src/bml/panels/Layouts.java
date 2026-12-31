@@ -92,7 +92,7 @@ final class Layouts implements Layout {
     /**
      * Whether a part is beside a browser side's own tab group: the other part of a left/right
      * splitter (Bitwig's main_and_browser_splitter, or its like in each profile) whose part is a tab
-     * group holding the Browser panel. Either side of the splitter (Panel: Choose Sides). Not a
+     * group holding the Browser panel. Either side of the splitter (the framework's sides policy). Not a
      * mode's own tab group (MainChoice), and not side columns beside the group (ColumnSplit): their
      * main area is the main core (isMainCore).
      */
@@ -131,6 +131,11 @@ final class Layouts implements Layout {
     /** The profile phases: every policy's layout, the views (stack or tabs), every policy's arrange. */
     static void build(akC profile) {
         if (profile == null) return;
+        try {
+            ThemeKeys.current(); // the theme's interface values, read once at start
+        } catch (Throwable failure) {
+            Registry.LOG.log("interface: could not read the theme's interface values", failure);
+        }
         Layouts layout = new Layouts(profile);
         ALL.put(profile, layout);
         for (Registry.Policy policy : Registry.policies()) {
@@ -148,16 +153,47 @@ final class Layouts implements Layout {
         } catch (Throwable failure) {
             Registry.LOG.log("could not place the browser-side views in display profile " + profile.MIO(), failure);
         }
+        layout.arrange();
+    }
+
+    /** Every policy's arrange (by mod ID), then the side columns beside their edge. */
+    private void arrange() {
         for (Registry.Policy policy : Registry.policies()) {
-            layout.caller = policy.modId();
+            caller = policy.modId();
             try {
-                policy.policy().arrange(layout);
+                policy.policy().arrange(this);
             } catch (Throwable failure) {
                 Registry.LOG.log("mod " + policy.modId() + ": arranging display profile " + profile.MIO() + " failed", failure);
             }
         }
-        layout.caller = null;
-        layout.settle();
+        caller = null;
+        settle();
+    }
+
+    /** Every display profile the framework built (for Refresh's snapshot). */
+    static List<Object> allProfiles() {
+        synchronized (ALL) {
+            return new ArrayList<>(ALL.keySet());
+        }
+    }
+
+    /** Every profile's side columns beside their edge again (after Refresh put a layout back). */
+    static void settleAll() {
+        List<Layouts> all;
+        synchronized (ALL) {
+            all = new ArrayList<>(ALL.values());
+        }
+        for (Layouts layout : all) layout.settle();
+    }
+
+    /** Every display profile the framework built, arranged again (Panels.refresh). Returns how many. */
+    static int arrangeAll() {
+        List<Layouts> all;
+        synchronized (ALL) {
+            all = new ArrayList<>(ALL.values());
+        }
+        for (Layouts layout : all) layout.arrange();
+        return all.size();
     }
 
     /** Every side column beside its edge, wherever the arrange step moved the edge (Stack.settle). */

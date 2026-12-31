@@ -4,42 +4,44 @@ The mod kit lets a mod call Bitwig in plain Java and declare its hooks as annota
 
 ## The rule
 
-Every Bitwig name a mod uses is written once, in its Java source, in Bitwig 6.1.4's names, with a short comment saying what it is. No Bitwig name appears in a string: no `Class.forName("dWb")`, no `getDeclaredMethod("HL")`, no names read from a properties file. Strings can't be checked by the build or translated by BML; Java references can.
+Every Bitwig name a mod uses is written once, in its Java source, in Bitwig 6.1.10's names (or another reference version's, [mods.md](mods.md#running-on-several-bitwig-versions)), with a short comment saying what it is. No Bitwig name appears in a string: no `Class.forName("dXW")`, no `getDeclaredMethod("gs")`, no names read from a properties file. Strings can't be checked by the build or translated by Patchbay; Java references can.
+
+Patchbay refuses mods that reference Bitwig's licensing or activation code.
 
 ## The compile jar
 
 Java code in a package can't refer to a class in the unnamed package, and most of Bitwig's obfuscated classes are in the unnamed package. So mods compile against a **compile jar** made from Bitwig's jar:
 
 ```powershell
-java -jar bml-modkit.jar compile-jar <bitwig.jar> <compile.jar>
+java -jar patchbay-modkit.jar compile-jar <bitwig.jar> <compile.jar>
 ```
 
-In the compile jar, every class in the unnamed package is moved to the package `bitwig.obf` (`dWb` becomes `bitwig.obf.dWb`), every class and member is public, and method bodies are removed. After `javac`, the build renames `bitwig.obf.X` back to `X`, so the shipped classes refer to Bitwig's classes exactly as Bitwig's own code does. The compile jar is made from your own Bitwig install; never ship or share it.
+In the compile jar, every class in the unnamed package is moved to the package `bitwig.obf` (`dXW` becomes `bitwig.obf.dXW`), every class and member is public, and method bodies are removed. After `javac`, the build renames `bitwig.obf.X` back to `X`, so the shipped classes refer to Bitwig's classes exactly as Bitwig's own code does. The compile jar is made from your own Bitwig install; never ship or share it.
 
-Bitwig classes that are already in a package (`com.bitwig.flt.app.CHR`) keep their names: import them as they are.
+Bitwig classes that are already in a package (`com.bitwig.flt.app.ZCd`) keep their names: import them as they are.
 
 ## Calling Bitwig
 
 ```java
-import bitwig.obf.dWb; // a vertical or horizontal group of widgets
-import bitwig.obf.duY; // a text label
+import bitwig.obf.dXW; // a vertical or horizontal group of widgets
+import bitwig.obf.dwm; // a text label
 
-dWb column = dWb.UNj(2);        // a vertical group with room for two widgets
-column.HL(duY.MIO("First row")); // add a label to it
+dXW column = dXW.cyM(2);        // a vertical group with room for two widgets
+column.gs(dwm.gou("First row")); // add a label to it
 ```
 
 - **Comment every Bitwig name**: each import, and each use of an obfuscated method or field whose meaning isn't obvious from the line, gets a short comment saying what it is. Keep comments in plain words; never repeat another version's name in a comment.
-- **Non-public members:** the compile jar shows everything as public, so you can call a private method or read a private field. The build lists every non-public Bitwig class and member the code uses, writes them under `opens` in the manifest, and BML makes exactly those public when it prepares Bitwig. You do nothing. One exception: the build refuses a non-public instance method whose name and descriptor also appear in a superclass or subclass, because making it public would change which method Bitwig calls. Reach such a method by reflection, and say why in a comment.
+- **Non-public members:** the compile jar shows everything as public, so you can call a private method or read a private field. The build lists every non-public Bitwig class and member the code uses, writes them under `opens` in the manifest, and Patchbay makes exactly those public when it prepares Bitwig. You do nothing. One exception: the build refuses a non-public instance method whose name and descriptor also appear in a superclass or subclass, because making it public would change which method Bitwig calls. Reach such a method by reflection, and say why in a comment.
 - **Methods that differ only in return type** can't be called from Java source (about 240 of Bitwig's methods). Find another way, or use reflection with a comment.
-- Bitwig objects that frameworks hand you as `Object` are cast to the Bitwig class you expect (`if (o instanceof Smw named) ...`).
+- Bitwig objects that frameworks hand you as `Object` are cast to the Bitwig class you expect (`if (o instanceof xrs named) ...`).
 - **Across platforms, avoid platform code.** A mod written on one platform runs on the others only if it doesn't hook or call that platform's own classes: the windowing packages (`com.bitwig.mac_windowing_system`, `com.bitwig.win32_windowing_system`, `com.bitwig.x11_windowing_system`), the file-notification classes (`com.bitwig.base.file_notification.*`) and any other package only one platform's jar has. They have no counterpart on the other platforms, and a manifest can't mark a hook as one platform's, so one such hook (or call) makes the whole mod unavailable there. Hook Bitwig's shared code instead, e.g. its own event dispatch rather than a platform window handler.
 
 ### Finding Bitwig names
 
 What Bitwig does inside is not documented: a mod's author finds the classes and methods to use by reading Bitwig's jar. Read it in place, never unpacked: on Windows, unpacking `bitwig.jar` silently loses classes whose names differ only in case (`dWb` and `DWB` land in one file).
 
-- **Signatures** (what you write against): the compile jar. `javap -p -cp <compile.jar> bitwig.obf.dWb` lists a class's fields and methods, private ones included.
-- **Code** (what a method does): Bitwig's real jar; the compile jar has no method bodies. `javap -c -p -cp <bitwig.jar> dWb` prints every method's instructions; a class in a package is named with its package, `javap -c -p -cp <bitwig.jar> com.bitwig.flt.app.CHR`.
+- **Signatures** (what you write against): the compile jar. `javap -p -cp <compile.jar> bitwig.obf.dXW` lists a class's fields and methods, private ones included.
+- **Code** (what a method does): Bitwig's real jar; the compile jar has no method bodies. `javap -c -p -cp <bitwig.jar> dXW` prints every method's instructions; a class in a package is named with its package, `javap -c -p -cp <bitwig.jar> com.bitwig.flt.app.ZCd`.
 - **Entry points:** Bitwig's own unobfuscated strings. Its action IDs (the ones Commander and the shortcut settings use, e.g. `insert_silence`), names of saved fields, and the controller API's method names are all string constants in the class files that handle them. `docs/sdk/jarsearch.py` (in this folder) searches the jar without unpacking it, in about a second:
 
 ```powershell
@@ -49,7 +51,7 @@ python docs\sdk\jarsearch.py <bitwig.jar> callers <class> <member>         # cla
 python docs\sdk\jarsearch.py <bitwig.jar> subclasses <class>               # every class extending or implementing it
 ```
 
-Class names are written as in the jar: `dWb` for an obfuscated class, `com/bitwig/flt/app/CHR` for one in a package. Obfuscated names differ only by case (`VpW`, `vpw`): when filtering `javap` output in PowerShell, use `Select-String -CaseSensitive`. A short word matches many unrelated strings (`arm` is in `harm` and `format`): search for longer pieces of an ID (`_silence`) or use `--exact`. Bitwig's action IDs come in families (`insert_silence`, `insert_silence_...`), so a substring search on one also finds its relatives, often including a variant that already does what you want.
+Class names are written as in the jar: `dXW` for an obfuscated class, `com/bitwig/flt/app/ZCd` for one in a package. Obfuscated names differ only by case (`VpW`, `vpw`): when filtering `javap` output in PowerShell, use `Select-String -CaseSensitive`. A short word matches many unrelated strings (`arm` is in `harm` and `format`): search for longer pieces of an ID (`_silence`) or use `--exact`. Bitwig's action IDs come in families (`insert_silence`, `insert_silence_...`), so a substring search on one also finds its relatives, often including a variant that already does what you want.
 
 `callers` matches the class named in the calling instruction, which is often a subclass of the class that declares the member, or an interface it implements: run `subclasses` on the declaring class, then `callers` on each subclass and on each interface they implement (the `implements` list on `javap`'s first line). Bitwig's short names are reused: a name is unique only together with its class and descriptor (`TMF(Z)V` and `TMF()V` are unrelated), so give `callers` the descriptor as a third argument. It prints the calling class; to see which of its methods makes the call, search that class's `javap -c -p` output for the member.
 
@@ -62,6 +64,8 @@ Class names are written as in the jar: `dWb` for an obfuscated class, `com/bitwi
 5. To change a widget, hook its builder: `ENTRY` + `WRAP_RETURN` on a static factory that returns the widget (`ENTRY` notes an argument in a `ThreadLocal`, `WRAP_RETURN` takes the widget), or `REPLACE_CALL` on the call that creates it inside a larger build method (call Bitwig's builder yourself, change the widget, return it).
 
 **Pitfall: actions you build yourself.** Bitwig's action class takes an action **ID**, not a label, and looks the name up in Bitwig's translation tables (`action.<id>.name`). An action made with your label as its ID shows the raw key (`SHIFT+CLICK action.My label.name` in the status bar) and logs `base-localization error: Localized text for key ... not found` every time it is shown. For an action that should be a Bitwig action (shortcut, Commander, menus), use the Actions and Menus framework, which names it correctly. For a Shift-, Ctrl/Cmd- or Alt-click on one of Bitwig's buttons, named in the status bar hint, use the framework's `bml.actions.Clicks` (from 0.9.0-dev.1). For one you must build yourself (e.g. another kind of click action on a widget), give it an ID of your own (`<mod_id>_...`) and make a small subclass of Bitwig's action class that overrides its protected name-lookup method to return your label: find the class with `javap` (its one-`String` constructor takes the ID; the protected method that returns a `String` and calls the translation lookup is the one to override).
+
+**Pitfall: a lambda for a Bitwig interface.** A lambda or method reference that implements a Bitwig interface (`dOt q = x -> ...`, `dOt q = Snap::apply`) names the interface's method in its `invokedynamic` call site, not in a method of your class. Loaders from 0.37.0-dev.55 translate that name like an override, so on another Bitwig build the generated class has the method Bitwig calls. Older loaders keep the name as built: there the lambda lacks the method, and the `AbstractMethodError` on Bitwig's GUI thread ends Bitwig. `tools/build_mod.py` warns about each such lambda whose method a map pack renames, and raises the mod's `loader.min_version` to 0.37.0-dev.55, so older loaders refuse the mod in words. To run on older loaders too, implement the interface with a named class (an inner class is fine): its method is an override, which every loader translates. Lambdas for JDK interfaces (`Runnable`, `Consumer`) are unaffected.
 
 An action ID string usually sits in a class that only declares actions: the ID is stored in a static field there. Run `callers` on that field to find where the action is bound to the code it runs.
 
@@ -79,28 +83,28 @@ What happens to undo when a hook changes more of the project than the user's own
 
 ## Java packages
 
-Put a mod's classes in a package of its own, named after you or your project (`com.example.mymod`, `io.github.<you>.<mod>`). Don't use a package Bitwig's jar has: BML refuses a helper jar with a class that shadows one of Bitwig's, and two mods with the same class name collide.
+Put a mod's classes in a package of its own, named after you or your project (`com.example.mymod`, `io.github.<you>.<mod>`). Don't use a package Bitwig's jar has: Patchbay refuses a helper jar with a class that shadows one of Bitwig's, and two mods with the same class name collide.
 
 ## Hooks
 
 A hook runs one of the mod's methods from inside a Bitwig method. It is a `public static` method in the mod's **helper class**, marked `@Hook`:
 
 ```java
-import bitwig.obf.cNC; // the listener that runs the selected Commander result when Enter is pressed
+import bitwig.obf.cOO; // the listener that runs the selected Commander result when Enter is pressed
 import bml.api.At;
 import bml.api.Hook;
 import bml.api.This;
 
 public final class MyModHooks {
-    @Hook(target = cNC.class, method = "eventOccurred", at = At.ENTRY)
-    public static void beforeEnter(@This cNC listener) {
+    @Hook(target = cOO.class, method = "eventOccurred", at = At.ENTRY)
+    public static void beforeEnter(@This cOO listener) {
         // runs before Bitwig's eventOccurred
     }
 }
 ```
 
-- `target`: the Bitwig class to patch: the class that **declares** the method (`javap` on it lists the method), not a subclass that inherits it. The hook is added to that class's method body, so it runs for objects of subclasses too, except where a subclass overrides the method without calling `super` (check overrides with `subclasses` and `javap`). A subclass override that calls `super` after its own checks is a good sign: hooking the superclass method then runs the hook only once those checks have passed. A hook's target, private or protected, never needs `opens`: BML patches it in place. Classes in a package are written as they are (`target = Abc.class` after `import com.bitwig.some.pkg.Abc;`). `final` methods can be hooked.
-- `method`: the method's name. When the class has several methods with that name, add the JVM descriptor, e.g. `"vhT(LcNC;)V"`; the build lists the candidates.
+- `target`: the Bitwig class to patch: the class that **declares** the method (`javap` on it lists the method), not a subclass that inherits it. The hook is added to that class's method body, so it runs for objects of subclasses too, except where a subclass overrides the method without calling `super` (check overrides with `subclasses` and `javap`). A subclass override that calls `super` after its own checks is a good sign: hooking the superclass method then runs the hook only once those checks have passed. A hook's target, private or protected, never needs `opens`: Patchbay patches it in place. Classes in a package are written as they are (`target = Abc.class` after `import com.bitwig.some.pkg.Abc;`). `final` methods can be hooked.
+- `method`: the method's name. When the class has several methods with that name, add the JVM descriptor, e.g. `"vhT(LcOO;)V"`; the build lists the candidates.
 - `at`: where the hook runs (table below).
 - `id`: optional, the hook's ID in the manifest. Default: the Java method name in kebab case (`beforeEnter` → `before-enter`). Give it explicitly so renaming the Java method doesn't change it.
 - **All `@Hook` methods must be in one class**, the helper class. The build names it in the manifest's `helper`.
@@ -109,7 +113,7 @@ public final class MyModHooks {
 |---|---|---|---|
 | `ENTRY` | before the method's first instruction | `@This` and/or `@Arg(n)` | `void` |
 | `BEFORE_RETURN` | just before the method's final return; with `allReturns = true`, before every return | `@This` / `@Arg(n)`, objects only | `void` |
-| `WRAP_RETURN` | on the value the method returns at its final return; with `allReturns = true`, at every return | `@Return` first; see the limitation below | the value to return instead (the method's type or `Object`) |
+| `WRAP_RETURN` | on the value the method returns (an object or an array, such as `double[]`) at its final return; with `allReturns = true`, at every return | `@Return` first; see the limitation below | the value to return instead (the method's type or `Object`) |
 | `REPLACE_CALL` | instead of one call inside the method | the call's receiver (unless the call is static), then its arguments, unannotated | what the call returns |
 | `OVERRIDE_AFTER_SUPER` | adds an override of an inherited method to `target`: Bitwig's method runs, then the hook | `@This` / `@Arg(n)` | `void` |
 | `OVERRIDE_BEFORE_SUPER` | a new override: the hook, then Bitwig's method | `@This` / `@Arg(n)` | `void` |
@@ -135,14 +139,109 @@ public static ghi addOwnRow(def menu, String label) { ... }
 Limitations:
 
 - Each call can be replaced by one hook in a mod. Other mods' hooks don't change your `occurrence`. If another mod replaces the same call, preparation stops and names both hooks and the method, unless the two can be chained (`loader/MANIFEST-FORMAT.md`, `REPLACE_INVOKE`).
-- `WRAP_RETURN`: take only `@Return`. `@This` and `@Arg` are read at the return, where Bitwig's code may no longer hold them, and the class then fails verification (`Bad local variable type`, reported by the offline check). When you need an argument, note it with an `ENTRY` hook on the same method and keep it in a field. With `allReturns = true` this doesn't apply: the hook runs where the method's object and parameters are always held.
-- Keep hooks short and catch exceptions: a hook runs on whatever thread calls the Bitwig method, and an exception thrown from a hook reaches Bitwig's code. Assume any thread: make state shared between a hook and other code (a framework's callbacks run on Bitwig's UI thread) `volatile` or otherwise thread-safe.
+- `WRAP_RETURN` and `BEFORE_RETURN`: `@This` and `@Arg` are read at the final return, where Bitwig's code may no longer hold them. Loader 0.36.0-dev.26 or later then refuses the hook at Load in words (`... takes @Arg(0), but Bitwig's method no longer holds it at its final return ...`). Where Bitwig does hold them, they work. Safest is to take only `@Return`; when you need an argument, note it with an `ENTRY` hook on the same method and keep it in a field. With `allReturns = true` this doesn't apply: the hook runs where the method's object and parameters are always held.
+- Keep hooks short. An exception a hook throws doesn't reach Bitwig's code (loader 0.36.0-dev.26 or later): it is logged once with your mod's ID and its stack trace, repeats are counted, and Bitwig carries on as without the hook (an `ENTRY`, `BEFORE_RETURN` or `OVERRIDE_AFTER_SUPER`/`BEFORE_SUPER` hook is skipped, `WRAP_RETURN` gives back the value Bitwig was returning, `REPLACE_CALL` makes Bitwig's original call). `OVERRIDE_INSTEAD`, and `REPLACE_CALL` of a `super.` call, have nothing to fall back to: their exception still reaches Bitwig, so catch it yourself there. To stop Bitwig on purpose, see [Stopping Bitwig from a hook](#stopping-bitwig-from-a-hook). Catch what you expect anyway, so your mod can handle it. A hook runs on whatever thread calls the Bitwig method. Assume any thread: make state shared between a hook and other code (a framework's callbacks run on Bitwig's UI thread) `volatile` or otherwise thread-safe.
 - A hook that calls Bitwig methods may come back through itself (a hook on a setter that calls the same setter on other objects). Make sure that second pass does nothing: return early on the case you cause, or guard with a `ThreadLocal<Boolean>`.
 - A hook that needs a primitive argument must run at `ENTRY`.
 - Several hooks may target one method (e.g. an `ENTRY` and a `WRAP_RETURN`); give each its own `id`.
 - `REPLACE_CALL`: `callOwner` is the class named in the call instruction. When `javap -c` prints `Method cfM:(...)` without a class, the class is the one being read, even if a superclass declares the method. Calling a non-public inherited method from the hook is fine: the build lists it under `opens`.
-- Mod classes may implement Bitwig interfaces or extend Bitwig classes; BML translates the overriding methods' names with the rest of the helper jar (BML's own Actions and Menus framework relies on this on 6.0–6.1.4). A `Runnable` or other JDK type is simpler where Bitwig accepts one.
+- Mod classes may implement Bitwig interfaces or extend Bitwig classes; Patchbay translates the overriding methods' names with the rest of the helper jar (Patchbay's own Actions and Menus framework relies on this on every supported version). A `Runnable` or other JDK type is simpler where Bitwig accepts one.
 - One `helper.jar` holds everything: the helper class with the hooks, and any framework providers (they are separate classes; the manifest's `helper` names only the hook class).
+
+### Stopping Bitwig from a hook
+
+Because a hook's exceptions are caught, throwing doesn't stop Bitwig: a hook that throws to refuse something silently does nothing. There are three ways to stop something:
+
+1. **Return a value Bitwig already handles:** `null`, `false`, an empty list, or the value a `WRAP_RETURN` hook returns. This always works; prefer it.
+2. **Replace the call that does the work** (`REPLACE_CALL`) with a stand-in that fails when Bitwig uses it, such as a stream whose reads throw `IOException`. The failure then comes from Bitwig's own code.
+3. **Declare the exception** (loader 0.37.0-dev.2 or later), when Bitwig relies on an exception to abort a larger operation (a load, a paste, a document read):
+
+```java
+@Hook(target = CuM.class, method = "cfM(LYBi;Ljava/util/Map;)Ljava/lang/Object;", at = At.ENTRY,
+      throwing = IOException.class)
+public static void refuse(@Arg(0) YBi source) throws IOException {
+    if (refused(source)) throw new IOException("why it was refused");
+}
+```
+
+An exception that is an instance of a type in `throwing` is thrown on to Bitwig, with one line in the log; everything else is still caught. Only `ENTRY`, `REPLACE_CALL` and `OVERRIDE_INSTEAD` take `throwing`: the other kinds run after Bitwig has done the work, and the build refuses it there. A `REPLACE_CALL` hook that throws a declared exception doesn't make Bitwig's original call.
+
+**Read the callers first.** What matters is whether Bitwig's code that calls the hooked method catches the exception. Bitwig's document reader (`CuM.cfM` above) is called by code that catches `IOException` and shows "Error loading files", so an `IOException` from the hook fails the load the way an unreadable file does. An exception type no caller expects passes every handler and can crash Bitwig, which is what the guard exists to prevent. So name only JDK or Bitwig exception types that a caller catches; the build refuses a mod's own type (one that extends the caller's type is covered by naming that type). Bitwig's obfuscated methods have no `throws` clause, but the JVM doesn't check checked exceptions, so an `IOException` from a hook does reach the caller.
+
+The build warns (`MODKIT_WARNING`) about a hook that throws without declaring it: one with a `throws` clause, or a `throw new ...` outside a `try` in the hook. The first time the guard catches an exception from an `ENTRY` or `REPLACE_CALL` hook that declares nothing, the log adds "If this hook meant to stop Bitwig, declare the exception with @Hook(throwing = ...)". Framework: Nitro Devices refuses files by route 2.
+
+### For some Bitwig versions only
+
+When something a hook needs exists only on some Bitwig versions (a class new in 6.1, say), mark the hook `@ForVersions` (loader 0.36.0-dev.30 or later). On other versions Patchbay leaves that hook out and loads the rest of the mod; without it, the whole mod would be unavailable there.
+
+```java
+import bml.api.ForVersions;
+
+@ForVersions(from = "6.1")   // 6.1 and later; before = "6.1" would be up to 6.0.11
+@Hook(target = SkslFileSystem.class, method = "getShaderSource", at = At.WRAP_RETURN)
+public static String shader(@Return String source, @Arg(0) String name) { ... }
+```
+
+- `from` is the first version the hook applies to, `before` the first it no longer applies to; give one or both. `6.1` means 6.1.0, and versions compare number by number.
+- Pre-releases (loader 0.37.0-dev.1 or later): `6.2-b1` is 6.2 Beta 1 (`-a<n>` alpha, `-b<n>` beta, `-rc<n>` release candidate), before 6.2 itself. A bound without a label includes its pre-releases: `from = "6.2"` covers 6.2 Beta 1 and the release, `before = "6.2"` neither.
+- Build against a version that has what the hook uses.
+- For a place that changed between versions, write two hooks with ranges that don't overlap (`before = "6.1"` and `from = "6.1"`): exactly one applies.
+- Code that uses version-only Bitwig names outside hooks goes in its own class, marked `@ForVersions` with the same range, and is called only from those hooks or after `Bml.forVersions(...)` ([bml.api.Bml](#bmlapibml)). The build then marks that class's `uses.tsv` rows and `opens` for those versions only. Hooks stay in the helper class.
+- Preparing on a version outside the range prints `HOOK_SKIPPED_FOR_VERSION <mod-id>::<hook-id>: for Bitwig from 6.1, not 6.0`.
+- Translation still decides everything else: a hook for a version that can't be translated there makes the mod unavailable on that version, as any hook does. An older loader applies every hook, so there the mod is unavailable where such a hook can't be translated.
+
+### When Bitwig changes a method: a part
+
+`@ForVersions` hooks are all written in the names of the mod's one `built_against` build. When a newer Bitwig changes a method the mod hooks (its types change, it is split or merged), its hook for the new version has to be written in the new build's names, so it goes in a **part** (loader 0.37.0-dev.1 or later; [MANIFEST-FORMAT.md](https://github.com/shaboogen-dev/Patchbay/blob/main/loader/src/loader/MANIFEST-FORMAT.md#parts-built-against-other-bitwig-versions)). A part is a second source folder, compiled against the build it names and loaded only on its versions. The rest of the mod stays where it is.
+
+Pitch Expression Pointer is the worked example. Two of its hooks don't translate to 6.2: the note grid's "which expression" method returns a new type, and the curve helper whose pitch snap it adjusts lost a parameter. Everything else still translates. So:
+
+```
+pitch-expression-pointer/
+  mod.json, build.json, README.md
+  src/                         the main part, against 6.1.4
+  common/                      what the parts share; no Bitwig names
+    patchbay/mods/pitch_expression_pointer/shared/Shared.java
+  parts/bitwig-6.2/src/        the 6.2 part, against 6.2-b1
+    patchbay/mods/pitch_expression_pointer/v62/Hooks62.java
+```
+
+`mod.json` declares the common jar and the part; the build fills in the part's helper, hooks, targets and opens, as it does the main part's:
+
+```json
+"common": { "jar": "common.jar" },
+"parts": [
+  {
+    "id": "bitwig-6.2",
+    "bitwig_versions": { "from": "6.2" },
+    "built_against": { "bitwig_version": "6.2-b1", "platform": "windows", "architecture": "x64" }
+  }
+]
+```
+
+The main part keeps its two hooks for the older versions, marked `@ForVersions(before = "6.2")`. The 6.2 part has the same two hooks in 6.2's names, with new IDs:
+
+```java
+@Hook(target = bqR.class, method = "h1j()LCPc;", at = At.REPLACE_CALL, id = "selected-expression-62",
+      callOwner = Lvk.class, call = "zT", occurrence = 1)
+public static tel selectedExpression(Lvk settings) { ... }
+```
+
+Both need to know whether Alt is held, which a main-part hook notes. That state moves to `common/`, which both parts see:
+
+```java
+public final class Shared {
+    public static volatile boolean altHeld;   // set by the main part's alt-state hook, read by both parts
+    public static void contain(String hook, Throwable t) { ... }
+}
+```
+
+- `common/` may use `patchbay-api.jar` and the JDK, and no Bitwig class: it loads on every version. The build compiles it alone and refuses Bitwig names in it.
+- Parts don't see each other or the main part, only `common/`. Code in the main part or `common/` that needs a part's code asks for it through an interface in `common/`: the part declares `"provides": {"<interface>": "<class>"}` and `Bml.part(<interface>.class)` returns its instance on the versions it loads ([bml.api.Bml](#bmlapibml)).
+- Ranges may overlap: the main part covers every version, and the part replaces two hooks from 6.2 on. On 6.1.10 the part is left out (`PART_SKIPPED_FOR_VERSION`); on 6.2 Beta 1 both load, the main part translated from 6.1.4 and the part used as written.
+- Hook IDs are unique across the mod. A part's generated target IDs that the main part already uses are renamed `<part id>.<id>`.
+- Build a part against the first release it is for (here the first 6.2 beta, until 6.2 is out): map packs translate from it to later versions.
+- A mod with parts needs Patchbay 0.37.0-dev.1 or later; the build records that in `mod.json` (`loader` and a `requires` entry for `patchbay`), and older Patchbays refuse the mod in words.
 
 ## Adding a field to a Bitwig class
 
@@ -179,14 +278,14 @@ boolean marked = (boolean) Fields.MARKED.get(renderer);
 Fields.MARKED.set(renderer, true);
 ```
 
-- `name`: the mod's ID with every character but letters and digits as `_`, then `$`, then your name: mod `my-mod` writes `my_mod$context`. The build refuses anything else. This is what keeps two mods apart. The name stays the same on every Bitwig build; BML translates `btY.class` and leaves the string alone.
+- `name`: the mod's ID with every character but letters and digits as `_`, then `$`, then your name: mod `my-mod` writes `my_mod$context`. The build refuses anything else. This is what keeps two mods apart. The name stays the same on every Bitwig build; Patchbay translates `btY.class` and leaves the string alone.
 - `type`: a primitive, a JDK class, a Bitwig class, or an array of those. For a class of your own use `Object` and cast. A field starts at zero or null.
 - `id`: optional, its ID in the manifest. Default: the Java field's name in kebab case.
 - The handle's access mode decides the memory semantics of each access: `getVolatile`/`setVolatile`, or `get`/`set` for a plain one. Use the same ones an equivalent Bitwig field would need.
 - Reach the field only through a `VarHandle`. It isn't in the jar you compile against, and a `getfield` on it doesn't build.
 - `Object.clone()` copies a field like any other, so a clone starts with the original's value.
 
-BML refuses to load a mod whose field can't be added: on an interface, a record, an enum or a `Serializable` class (through any supertype); on a class where the class, a supertype or a subclass already has a field of that name; or when two ticked mods name the same field. Load stops and says which mod and which field. The build reports what it can against the jar it's built with.
+Patchbay refuses to load a mod whose field can't be added: on an interface, a record, an enum or a `Serializable` class (through any supertype); on a class where the class, a supertype or a subclass already has a field of that name; or when two ticked mods name the same field. Load stops and says which mod and which field. The build reports what it can against the jar it's built with.
 
 **A field or a map in the helper?** A map keyed by the object (with weak keys, in the helper) is often enough, and it changes nothing in Bitwig's classes. Use a field when:
 
@@ -216,7 +315,7 @@ public static void mark(@This bpZ owner) {
 }
 ```
 
-Any failure then comes before Bitwig's code runs. It reaches Bitwig through `ENTRY`, so catch it if the feature can go without. Call a static method to prepare, not `Class.forName`, which goes through BML's reflection bridge and does more work. A failure in the holder's static initializer is permanent for that session. A hook still adds stack frames, so unlike a stock `putfield` it can hit a `StackOverflowError`.
+Any failure then comes before Bitwig's code runs. It reaches Bitwig through `ENTRY`, so catch it if the feature can go without. Call a static method to prepare, not `Class.forName`, which goes through Patchbay's reflection bridge and does more work. A failure in the holder's static initializer is permanent for that session. A hook still adds stack frames, so unlike a stock `putfield` it can hit a `StackOverflowError`.
 
 ### Calling the original method for some objects
 
@@ -249,15 +348,15 @@ public static void clicked(@This bhF self) {
 
 The call runs the superclass's method directly, without dispatching back to the override. A subclass of `bhF` that overrides the method and calls `super` still reaches the hook.
 
-The method's name is a string here, and that changes what BML can check:
+The method's name is a string here, and that changes what Patchbay can check:
 
-- On another Bitwig build, BML translates the string in the helper, from the class passed to `findSpecial` and its supertypes.
-- `uses.tsv` and BML's availability check see classes and member references, not this string. The hook's own `method` is checked; a `findSpecial` on any other method isn't.
+- On another Bitwig build, Patchbay translates the string in the helper, from the class passed to `findSpecial` and its supertypes.
+- `uses.tsv` and Patchbay's availability check see classes and member references, not this string. The hook's own `method` is checked; a `findSpecial` on any other method isn't.
 - A name that doesn't exist on the running build isn't refused at Load. `findSpecial` throws when `Original` initializes, the first time the hook needs it, as an `ExceptionInInitializerError`, and after that as `NoClassDefFoundError`. Keep the lookup in a class of its own, catch `Throwable` in the hook, and test the mod on each Bitwig version you claim. A missing name is left out of the offline check for the same reason: `PREPARE_OK` says nothing about it.
 
 ## bml.api.Bml
 
-`bml.api.Bml` (in `bml-api.jar`) tells a running mod what BML knows about it. Compile against `bml-api.jar` but don't ship it: BML provides the class at runtime.
+`bml.api.Bml` (in `patchbay-api.jar`) tells a running mod what Patchbay knows about it. Compile against `patchbay-api.jar` but don't ship it: Patchbay provides the class at runtime.
 
 ```java
 private static final Bml.Mod MOD = Bml.mod("my-mod"); // the mod's mod.id
@@ -265,14 +364,18 @@ private static final Bml.Mod MOD = Bml.mod("my-mod"); // the mod's mod.id
 MOD.name();                    // its display name (mod.name)
 MOD.resource("settings");      // the Path of a resource declared in the manifest
 MOD.bitwigResource("icon");    // for a kind:bitwig resource, its declared path inside Bitwig's resources; else null
-MOD.settings();                // the mod's settings in this BML install, below
+MOD.settings();                // the mod's settings in this Patchbay install, below
 MOD.log("something happened"); // writes "[my-mod] <time> <message>" to Bitwig's log and the session's mod log
 MOD.log("it failed", e);       // the same, with the stack trace
 ```
 
 `Bml.mod(...)` and `log` never throw, so they are safe in static fields and error handlers. `name()` throws for a mod that isn't enabled; `resource(...)` for a resource the mod doesn't declare.
 
-Use `Bml` for logging and for finding the mod's files. Never read `BML_MOD_CONFIG` or BML's bindings file yourself.
+Use `Bml` for logging and for finding the mod's files. Never read `BML_MOD_CONFIG` or Patchbay's bindings file yourself.
+
+`Bml.bitwigVersion()` is the installed Bitwig version (`"6.1.10"`, or `"6.2-b1"` for 6.2 Beta 1), and `Bml.forVersions("6.1", null)` whether it is in a range, with `from` and `before` as in [`@ForVersions`](#for-some-bitwig-versions-only) (loader 0.36.0-dev.30 or later; pre-releases from 0.37.0-dev.1).
+
+`Bml.part(SomeInterface.class)` (loader 0.37.0-dev.1 or later) returns the implementation a loaded part provides for an interface in `common/` ([parts](#when-bitwig-changes-a-method-a-part)). It throws when no loaded part, or more than one, provides it; ask only on the versions a part covers (`Bml.forVersions`).
 
 A mod's settings are named values, kept in the mod's data folder ([mods.md](mods.md)):
 
@@ -283,7 +386,18 @@ boolean on = STORE.getBoolean("enabled", true);         // also getInt, get (str
 STORE.putBoolean("enabled", false);                     // also putInt, put; remove, clear
 ```
 
-Reading is a lookup in memory, safe on any thread. A change takes effect at once and reaches the mod's file in BML's settings folder a moment later on BML's own thread, and always before Bitwig quits, so call these wherever the value changes. `flush()` writes at once on the calling thread, for the rare value that must be on disk before the next step. They need loader 0.35.0-dev.10 or later. Don't use Java Preferences or write into the mod's folder.
+Reading is a lookup in memory, safe on any thread. A change takes effect at once and reaches the mod's file in Patchbay's settings folder a moment later on Patchbay's own thread, and always before Bitwig quits, so call these wherever the value changes. `flush()` writes at once on the calling thread, for the rare value that must be on disk before the next step. They need loader 0.35.0-dev.10 or later. Don't use Java Preferences or write into the mod's folder.
+
+### Saving a path: bml.api.Paths
+
+A path a mod saves (a folder the user chose, a file it made) should still work after Patchbay's folders move: another computer, another user name, an install unzipped somewhere else. Save it with `Paths.portable` and read it with `Paths.resolve` (loader 0.37.0-dev.47 or later; set `"loader": {"min_version": "0.37.0-dev.47"}` in `mod.json`):
+
+```java
+STORE.put("folder", Paths.portable(chosen));            // bml.api.Paths
+Path folder = Paths.resolve(STORE.get("folder", ""));   // null when it can't be used
+```
+
+A path inside Patchbay's settings folder (the mods' data folders are in it), its components folder or the install itself is saved relative to the innermost of them, as `${settings}/mods/my-mod/panels`, `${components}/...` or `${install}/...`; any other path is saved absolute. `resolve` reads those, absolute paths as they are, and a plain relative path from the components folder, so values saved before are read as they were and written in the new form at the next save. It returns null for a blank value, an unknown `${...}`, or a path that leads out of its folder.
 
 ## A complete example
 
@@ -310,7 +424,7 @@ example-device-name/
     "description": "Adds Show Device Name to the device right-click menu; it shows the device's name in Bitwig's notification bar."
   },
   "built_against": {
-    "bitwig_version": "6.1.4",
+    "bitwig_version": "6.1.10",
     "platform": "windows",
     "architecture": "x64"
   },
@@ -334,7 +448,7 @@ example-device-name/
 {
   "release": 21,
   "kit": true,
-  "classpath_mods": ["action-menu-composition-framework@0.5.1-dev.1"]
+  "classpath_mods": ["action-menu-composition-framework@1.0.0"]
 }
 ```
 
@@ -350,12 +464,12 @@ provider.class=com.example.devicename.DeviceNameActions
 ```java
 package com.example.devicename;
 
-import bitwig.obf.Smw; // something with a display name; devices are
+import bitwig.obf.xrs; // something with a display name; devices are
 import bml.actions.ActionProvider;
 import bml.actions.Actions;
 import bml.actions.Menu;
 import bml.api.Bml;
-import com.bitwig.flt.app.CHR; // the application window controller (shows notifications)
+import com.bitwig.flt.app.ZCd; // the application window controller (shows notifications)
 
 /** Device: Show Device Name. One action in the device right-click menu. */
 public final class DeviceNameActions implements ActionProvider {
@@ -370,18 +484,18 @@ public final class DeviceNameActions implements ActionProvider {
     }
 
     private static void show(Object device) {
-        String name = device instanceof Smw named ? named.aG_() : null; // its display name
+        String name = device instanceof xrs named ? named.aH_() : null; // its display name
         if (name == null || name.isBlank()) {
             MOD.log("no device name");
             return;
         }
-        CHR.Grk().hUR("Device: " + name); // Bitwig's on-screen notification
+        ZCd.z31().t3("Device: " + name); // Bitwig's on-screen notification
     }
 }
 ```
 
 Build and check it as [building.md](building.md) describes. Its finished `mod.json` gets `"targets": {}` and `"hooks": []`, and the installed folder holds `mod.json`, `helper.jar` and `actions.properties`. Install it together with the Actions and Menus framework.
 
-A mod with both hooks and frameworks puts the `@Hook` methods in one helper class and the providers in their own classes, all in the same `helper.jar`; its `build.json` lists every framework it compiles against, e.g. `"classpath_mods": ["preferences-composition-framework@0.3.0-dev.3", "action-menu-composition-framework@0.5.1-dev.1"]`, and its `mod.json` has one registration per framework.
+A mod with both hooks and frameworks puts the `@Hook` methods in one helper class and the providers in their own classes, all in the same `helper.jar`; its `build.json` lists every framework it compiles against, e.g. `"classpath_mods": ["preferences-composition-framework@1.3.0", "action-menu-composition-framework@1.0.0"]`, and its `mod.json` has one registration per framework.
 
 In the Mods repository, the source of "Commander: Enter Selects First Result" (`commander-first-result/src/`, also inside its release ZIP) is a complete example with one `ENTRY` and one `WRAP_RETURN` hook. (Its `WRAP_RETURN` hook also takes `@Arg(0)`; that passes the offline check for that method, but follow the limitation above in new code.)

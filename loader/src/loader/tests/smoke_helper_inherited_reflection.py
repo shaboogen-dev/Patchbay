@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Verify code-level inherited method alias and reflection string name translations."""
-import subprocess,tempfile,zipfile
+import os,subprocess,tempfile,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -53,8 +53,8 @@ public class PortabilityHelper {
   'M\tbw/OldPresenter\tvhT\t(Ljava/lang/String;)Ljava/lang/String;\tbw/NewPresenter\tcfM\t(Ljava/lang/String;)Ljava/lang/String;',
  ])+'\n')
  translated=root/'translated.jar';report=root/'report.txt'
- r=run('java','-jar',ROOT/'tools/bitwig-helper-remapper.jar',jar,translated,tsv,root/'missing-overrides.tsv',report)
+ r=run('java','-jar',ROOT/'tools/patchbay-helper-remapper.jar',jar,translated,tsv,root/'missing-overrides.tsv',report)
  assert 'runtime_reflection_bridge_calls=3' in r.stdout,r.stdout
- r=run('java','-Xverify:all','-cp',f'{translated}:{newClasses}','PortabilityHelper')
+ r=run('java','-Xverify:all','-cp',f'{translated}{os.pathsep}{newClasses}','PortabilityHelper')
  assert 'PASS reflection+inherited runtime' in r.stdout,r.stdout
  print('PASS: changed inherited invocation + MethodHandles.findStatic/findVirtual + Class.getMethod execution')

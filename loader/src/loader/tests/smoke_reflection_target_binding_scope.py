@@ -23,7 +23,7 @@ public class Probe {
 }''')
  (src/'Other.java').write_text('''public class Other {public static void main(String[] args)throws Exception {
  if(!Class.forName("eoW").getName().equals("eoW"))throw new AssertionError("unexpected name");
- if(Class.forName("eoW")!=eoN.class)throw new AssertionError("cross-mod BML binding leaked");
+ if(Class.forName("eoW")!=eoN.class)throw new AssertionError("cross-mod Patchbay binding leaked");
  System.out.println("PASS: other mod maps old eoW to eoN despite remote target being pinned");
 }}''')
  run(['javac','--release','21','-d',cl,*src.glob('*.java')]);
@@ -38,7 +38,7 @@ mod.other.target.another.name=MRY
 mod.other.target.another.descriptor=LeoN;
 ''')
  env=dict(os.environ,BML_MOD_CONFIG=str(conf))
- remapper=ROOT/'loader/tools/bitwig-helper-remapper.jar'
+ remapper=ROOT/'loader/tools/patchbay-helper-remapper.jar'
  for probe,modid in [('Probe','remote'),('Other','other')]:
   orig=d/(modid+'-orig.jar');out=d/(modid+'-remapped.jar')
   with zipfile.ZipFile(orig,'w') as z:z.write(cl/(probe+'.class'),probe+'.class')

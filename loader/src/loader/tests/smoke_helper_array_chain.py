@@ -27,7 +27,7 @@ public class ArrayBridge {
     oldjar=d/'original.jar';run('jar','cf',oldjar,'-C',old_classes,'ArrayBridge.class')
     mapping=d/'map.tsv';mapping.write_text('C\tdvm\tdve\nC\tdve\tduW\n')
     remapped=d/'remapped.jar';report=d/'report.txt'
-    remapper=ROOT/'loader/tools/bitwig-helper-remapper.jar'
+    remapper=ROOT/'loader/tools/patchbay-helper-remapper.jar'
     run('java','-jar',remapper,oldjar,remapped,mapping,d/'no-overrides.tsv',report)
     javap=run('javap','-c','-p','-s','-classpath',remapped,'ArrayBridge')
     assert 'descriptor: ([Ldve;)[Ldve;' in javap, javap
@@ -57,7 +57,7 @@ public class Driver {
         table=ROOT/'loader/compatibility/remap/windows-6.1.3__windows-6.1.4.tsv.gz'
         fixed=d/'compact-remapped.jar'
         run('java','-jar',remapper,compact,fixed,table,d/'no-overrides.tsv',d/'compact-report.txt')
-        compact_javap=run('javap','-c','-p','-s','-classpath',fixed,'BmlCompactExpandedGroups')
+        compact_javap=run('javap','-c','-p','-s','-classpath',fixed,'patchbay.mods.compact_expanded_groups.BmlCompactExpandedGroups')
         section=compact_javap.split('appendGroupTrackSettings(')[1].split('  private static',1)[0]
         assert 'descriptor: ([Ldve;)Ldve;' in section, section
         assert 'class "[Ldve;"' in section, section

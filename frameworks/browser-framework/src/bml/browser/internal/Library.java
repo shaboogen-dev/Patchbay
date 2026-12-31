@@ -88,7 +88,7 @@ final class Library {
         qD kind = result.hP_();
         String name = text(result.wGc()), kindName = kind == null ? "" : kind.name().toLowerCase(Locale.ROOT);
         String key = file == null ? null : file.getPath();
-        String vendor = "", category = "", format = "", deviceType = "";
+        String vendor = "", category = "", format = "", deviceType = "", pluginId = "";
         try {
             z2y path = result.tp2(); // Bitwig's path for the result (what its browser inserts)
             if (path != null) key = path.toString();
@@ -98,14 +98,21 @@ final class Library {
                 qF type = device.Lcd();
                 if (type != null) deviceType = type.name().toLowerCase(Locale.ROOT);
             }
-            if (result instanceof LG) format = "vst2";
-            else if (result instanceof LT) format = "vst3";
-            else if (result instanceof Am) format = "clap";
+            if (result instanceof LG vst2) {
+                format = "vst2";
+                pluginId = Integer.toString((int) Long.parseLong(vst2.uWE(), 16)); // its unique ID (hex) as a signed number
+            } else if (result instanceof LT vst3) {
+                format = "vst3";
+                pluginId = text(vst3.uWE()); // its class ID
+            } else if (result instanceof Am clap) {
+                format = "clap";
+                pluginId = text(clap.uWE()); // its plug-in ID
+            }
         } catch (Throwable t) {
             State.LOG.log("library: reading the details of " + name + " failed", t); // the basics stay
         }
         if (key == null) return null;
-        return new IndexHit(file, name, kindName, key, vendor, category, format, deviceType);
+        return new IndexHit(file, name, kindName, key, vendor, category, format, deviceType, pluginId);
     }
 
     private static String text(String s) {

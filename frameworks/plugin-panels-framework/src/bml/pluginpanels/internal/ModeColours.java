@@ -13,7 +13,6 @@ import bitwig.obf.eeY; // a theme colour
 import bitwig.obf.efd; // a theme colour's kind
 import bitwig.obf.foz; // a listener
 import bitwig.obf.iok; // a colour
-import bitwig.obf.uUk; // a plug-in parameter
 import com.bitwig.graphics.SYo; // Bitwig's drawing surface
 
 /**
@@ -22,11 +21,11 @@ import com.bitwig.graphics.SYo; // Bitwig's drawing surface
  * the parameter's value: the nearest of a dropdown's {@code choices} on the same parameter, else its step
  * name. Each tinted part paints with a {@link Colour}, a theme colour that answers the current mode's
  * colour or, for a mode without one, the part's own colour; a mode change only repaints the parts, it never
- * lays the panel out again. Adapted from adoxe (Daniil)'s plug-in card tints ("Design: Device Panels": his
+ * lays the shell out again. Adapted from adoxe (Daniil)'s plug-in card tints ("Design: Device Panels": his
  * mode head and strip colours, a theme colour answering the current tint, and his tinted knob style).
  */
 final class ModeColours {
-    private final uUk param;
+    private final Param param;
     private final List<Layouts.Choice> names; // a dropdown's choices; empty: the step names
     private final Map<String, Map<String, iok>> colours; // by mode name (lower case): per target ("" for every target)
     private final Map<String, Double> mix;               // per target: the mode colour's share, when the layout sets it
@@ -36,7 +35,7 @@ final class ModeColours {
     private boolean queued;
     private boolean listening;
 
-    ModeColours(uUk param, List<Layouts.Choice> names, Map<String, Map<String, iok>> colours, Map<String, Double> mix) {
+    ModeColours(Param param, List<Layouts.Choice> names, Map<String, Map<String, iok>> colours, Map<String, Double> mix) {
         this.param = param;
         this.names = names;
         this.colours = colours;
@@ -46,13 +45,13 @@ final class ModeColours {
 
     /** The name of the parameter's current mode (lower case), or "". */
     String mode() {
-        double n = Plugin.normalized(param);
+        double n = param.normalized();
         if (!names.isEmpty()) {
             Layouts.Choice best = names.get(0);
             for (Layouts.Choice c : names) if (Math.abs(c.value() - n) < Math.abs(best.value() - n)) best = c;
             return best.name().trim().toLowerCase(java.util.Locale.ROOT);
         }
-        String[] steps = Plugin.stepNames(param);
+        String[] steps = param.stepNames();
         if (steps.length == 0) return "";
         int i = (int) Math.round(Math.max(0, Math.min(1, n)) * (steps.length - 1));
         return steps[i].trim().toLowerCase(java.util.Locale.ROOT);
@@ -62,7 +61,7 @@ final class ModeColours {
     void repaints(dve part) {
         parts.add(new WeakReference<>(part));
         if (!listening) {
-            param.cfM(changed); // value listener
+            param.listen(changed); // value listener
             listening = true;
         }
     }
@@ -83,12 +82,12 @@ final class ModeColours {
                     any = true;
                     part.jbi(); // repaint
                 }
-                if (!any && listening) { // the panel is gone
-                    param.MRY(changed);
+                if (!any && listening) { // the shell is gone
+                    param.unlisten(changed);
                     listening = false;
                 }
             } catch (Throwable t) {
-                Panels.report("mode-colours", "mode colours stopped following " + Plugin.paramName(param), t);
+                Panels.report("mode-colours", "mode colours stopped following " + param.name(), t);
             }
         });
     }
@@ -167,7 +166,7 @@ final class ModeColours {
     /**
      * Bitwig's padding widget with a stripe along its top edge, {@code height} layout units thick, in a
      * colour (the layout's {@code stripe}; as adoxe (Daniil)'s card panel draws his stripe under the toolbar).
-     * The stripe sits in the top padding, so it counts in the panel's height.
+     * The stripe sits in the top padding, so it counts in the shell's height.
      */
     static final class Striped extends dnF {
         private final eeY colour;

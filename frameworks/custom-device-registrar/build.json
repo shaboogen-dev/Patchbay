@@ -1,4 +1,5 @@
 {
   "release": 21,
-  "kit": true
+  "kit": true,
+  "classpath_mods": ["action-menu-composition-framework@0.10.0-dev.1", "notifications-framework", "preferences-composition-framework@1.1.0-dev.6"]
 }

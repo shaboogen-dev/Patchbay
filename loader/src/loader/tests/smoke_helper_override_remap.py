@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Run a translated helper override on a target-only JVM with no source superclass."""
 from pathlib import Path
-import tempfile,subprocess,zipfile,gzip
+import os,tempfile,subprocess,zipfile,gzip
 root=Path(__file__).resolve().parents[2]
-tool=root/'loader/tools/bitwig-helper-remapper.jar'
+tool=root/'loader/tools/patchbay-helper-remapper.jar'
 
 def run(*args):
  p=subprocess.run([str(s) for s in args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='bml-override-regression-') as temp:
  out=run('java','-jar',tool,t/'helper.jar',t/'helper-remapped.jar',t/'map.tsv.gz',t/'none.tsv',t/'report.txt')
  assert 'helper_override_declarations_translated=1' in out,out
  assert 'warnings=0' in out,out
- run('javac','-cp',str(t/'helper-remapped.jar')+':'+str(t/'newclasses'),'-d',t/'runnerclasses',t/'Runner.java')
- result=run('java','-Xverify:all','-cp',str(t/'runnerclasses')+':'+str(t/'helper-remapped.jar')+':'+str(t/'newclasses'),'Runner')
+ run('javac','-cp',str(t/'helper-remapped.jar')+os.pathsep+str(t/'newclasses'),'-d',t/'runnerclasses',t/'Runner.java')
+ result=run('java','-Xverify:all','-cp',str(t/'runnerclasses')+os.pathsep+str(t/'helper-remapped.jar')+os.pathsep+str(t/'newclasses'),'Runner')
  assert 'OVERRIDE_OK' in result,result
  print('PASS: mapped superclass override renamed in mod-owned class and executed on target-only JVM')

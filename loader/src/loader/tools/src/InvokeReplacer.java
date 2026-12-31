@@ -16,7 +16,6 @@ public final class InvokeReplacer {
     private static final int INVOKESTATIC    = 0xb8;
     private static final int INVOKEINTERFACE = 0xb9;
     // Opt-in, fail-closed resolution for a unique instance callsite by method descriptor.
-    private static final int AUTO_INSTANCE = -1;
 
     private static final class Cp {
         final int tag;
@@ -99,7 +98,6 @@ public final class InvokeReplacer {
             case "INVOKESPECIAL" -> INVOKESPECIAL;
             case "INVOKESTATIC" -> INVOKESTATIC;
             case "INVOKEINTERFACE" -> INVOKEINTERFACE;
-            case "AUTO_INSTANCE" -> AUTO_INSTANCE;
             default -> throw new IllegalArgumentException("Unsupported invoke opcode: " + s);
         };
     }
@@ -218,8 +216,6 @@ public final class InvokeReplacer {
         int mc = u2(bytes, p); p += 2;
         boolean targetSeen = false;
         int seen = 0;
-        List<MatchLocation> sameName = new ArrayList<>();
-        List<MatchLocation> sameDescriptor = new ArrayList<>();
         List<String> inspected = new ArrayList<>();
         for (int i = 0; i < mc; i++) {
             if (p + 8 > bytes.length) throw new EOFException("Truncated method");
@@ -254,13 +250,7 @@ public final class InvokeReplacer {
                             MemberRef r = memberRef(cp, cpIndex);
                             String identity = "opcode=" + op + " " + r.owner + "." + r.name + r.desc + " pc=" + pc;
                             if (inspected.size() < 50) inspected.add(identity);
-                            if (matchOpcode == AUTO_INSTANCE) {
-                                if (op != INVOKESTATIC && r.desc.equals(matchDesc)) {
-                                    MatchLocation loc = new MatchLocation(codeOff, pc, op, identity);
-                                    sameDescriptor.add(loc);
-                                    if (r.name.equals(matchName)) sameName.add(loc);
-                                }
-                            } else if (op == matchOpcode && r.owner.equals(matchOwner) && r.name.equals(matchName) && r.desc.equals(matchDesc)) {
+                            if (op == matchOpcode && r.owner.equals(matchOwner) && r.name.equals(matchName) && r.desc.equals(matchDesc)) {
                                 seen++;
                                 if (seen == occurrence) return new MatchLocation(codeOff, pc, op, identity);
                             }
@@ -274,20 +264,6 @@ public final class InvokeReplacer {
             }
         }
         if (!targetSeen) throw new IOException("Target method not found: " + targetMethod + targetDesc);
-        if (matchOpcode == AUTO_INSTANCE) {
-            // The physical JVM stack traces identify a *resolved* method, not
-            // necessarily the symbolic owner/opcode used by the callsite.
-            // Choose by name + descriptor if unique, otherwise descriptor alone
-            // only if unique. Never guess between multiple compatible sites.
-            if (occurrence != 1) throw new IOException("AUTO_INSTANCE requires occurrence=1");
-            if (sameName.size() == 1) return sameName.get(0);
-            if (sameName.size() > 1) throw new IOException("Ambiguous AUTO_INSTANCE name+descriptor matches: " +
-                    sameName.stream().map(x -> x.identity).toList());
-            if (sameDescriptor.size() == 1) return sameDescriptor.get(0);
-            throw new IOException("AUTO_INSTANCE expected exactly one compatible call: " + matchOwner + "." + matchName +
-                matchDesc + "; found " + sameDescriptor.size() + " candidate(s): " +
-                sameDescriptor.stream().map(x -> x.identity).toList() + "; inspected=" + inspected);
-        }
         throw new IOException("Invocation match not found: opcode=" + matchOpcode + " " + matchOwner + "." + matchName + matchDesc + " occurrence=" + occurrence + " (matches=" + seen + "); inspected=" + inspected);
     }
 
@@ -318,10 +294,9 @@ public final class InvokeReplacer {
                                 int occurrence,
                                 String bridgeOwner, String bridgeName, String bridgeDesc) throws Exception {
         if (occurrence < 1) throw new IllegalArgumentException("occurrence must be >= 1");
-        if (matchOpcode != AUTO_INSTANCE) validateStackShape(matchOpcode, matchDesc, bridgeDesc);
+        validateStackShape(matchOpcode, matchDesc, bridgeDesc);
         ParsedCp parsed = parseCp(original);
         MatchLocation loc = findMatch(original, parsed, targetMethod, targetDesc, matchOpcode, matchOwner, matchName, matchDesc, occurrence);
-        if (matchOpcode == AUTO_INSTANCE) System.out.println("AUTO_INSTANCE_RESOLVED " + loc.identity);
         validateStackShape(loc.opcode, matchDesc, bridgeDesc);
 
         int oldCount = parsed.cp.length;

@@ -1,4 +1,4 @@
-package dev.bitwigre.bml;
+package patchbay.loader;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -13,8 +13,8 @@ import java.util.List;
  * Disable Mod in the Patchbay window, without starting Bitwig: builds the window over a test
  * install (one with config/portable, so nothing outside it is touched), reads its mods and drives
  * Disable Mod, Show > Disabled, Enable Mod and the prerequisite rules through the window's own code.
- *   javac -cp bml-control.jar -d tests-classes loader/tests/PatchbayDisabledSmoke.java
- *   java -cp "bml-control.jar;tests-classes" dev.bitwigre.bml.PatchbayDisabledSmoke <test install> [png folder]
+ *   javac -cp patchbay.jar -d tests-classes loader/tests/PatchbayDisabledSmoke.java
+ *   java -cp "patchbay.jar;tests-classes" patchbay.loader.PatchbayDisabledSmoke <test install> [png folder]
  * Adds a mod "zz-disable-smoke" that needs a mod that isn't installed (so it has a blocking error)
  * and removes it again. Prints DISABLE_SMOKE_OK.
  */
@@ -47,6 +47,7 @@ public class PatchbayDisabledSmoke {
             call("readEverything",new Class<?>[]{boolean.class},true);
         });
         settle();
+        deviceFoldersButton(paths,out);
         String smoke="zz-disable-smoke";
         on(()->{
             // Ticked, as a newly found mod is (an earlier run may have saved it unticked).
@@ -67,7 +68,7 @@ public class PatchbayDisabledSmoke {
             require(text("modsMeta").contains("1 disabled"),"the count says so: "+text("modsMeta"));
         });
         String props=Files.readString(paths.configFile);
-        require(props.contains("mods.disabled=zz-disable-smoke,zz-kept-not-installed"),"kept in bml.properties, an absent ID kept");
+        require(props.contains("mods.disabled=zz-disable-smoke,zz-kept-not-installed"),"kept in patchbay.properties, an absent ID kept");
         require(Files.readString(paths.enabledModsFile).contains("mod.zz-disable-smoke=false"),"its tick is cleared");
         if(out!=null)shot(out.resolve("disabled-hidden.png"));
         // Show > Disabled: only the disabled mods, dimmed, still no errors; no "Disabled" note in the row.
@@ -93,7 +94,7 @@ public class PatchbayDisabledSmoke {
         });
         settle();
         on(()->require("Disabled".equals(showChoice().getSelectedItem())&&rows().equals(List.of(smoke))&&issuesFor(smoke)==0,"state survives a restart"));
-        // Enable it again: unticked, its error back (as information only while unticked).
+        // Enable it again: it can't load (a blocking error), so it stays unticked, its error back (as information only while unticked).
         on(()->call("enableMod",new Class<?>[]{PackageInventory.Entry.class},entry(smoke)));
         on(()->{
             require(!(boolean)call("ticked",new Class<?>[]{PackageInventory.Entry.class},entry(smoke)),"enabled again, it is unticked");
@@ -143,6 +144,46 @@ public class PatchbayDisabledSmoke {
         on(()->((Window)field("frame")).dispose());
     }
 
+    /** Device Folders… is on Devices › Installed: Framework: Nitro Devices' bar and right-click menu are those of
+     *  every mod (the same buttons in the same places, the same height). */
+    static void deviceFoldersButton(BmlPaths paths,Path out) throws Exception {
+        FolderListConfig devices=DeviceFoldersTool.config(paths.mods);
+        require(devices!=null,"the install has the device folders mod");
+        String other=entries().stream().map(e->e.id).filter(id->id!=null&&!id.equals(devices.modId)).findFirst().orElseThrow();
+        List<String> three=List.of("Open Folder","README");
+        Map<String,List<Object>> seen=new HashMap<>();
+        for(String id:List.of(devices.modId,other)){
+            on(()->{select(id);call("updateSelectionBar",new Class<?>[0]);});
+            on(()->{
+                JFrame f=(JFrame)field("frame");f.setSize(1250,835);
+                Container c=f.getContentPane();c.setSize(1234,796);layout(c);
+                JComponent bar=(JComponent)field("selectionBar");
+                List<JButton> buttons=new ArrayList<>();collect(bar,buttons);
+                List<String> labels=buttons.stream().map(JButton::getText).toList();
+                // Each of the shared buttons, as its distance from the bar's right edge.
+                List<Integer> fromRight=new ArrayList<>();
+                for(JButton b:buttons)if(!b.getText().equals("Device folders…"))
+                    fromRight.add(bar.getWidth()-SwingUtilities.convertRectangle(b.getParent(),b.getBounds(),bar).x);
+                JPopupMenu menu=(JPopupMenu)call("modMenu",new Class<?>[]{PackageInventory.Entry.class},entry(id));
+                List<String> items=new ArrayList<>();
+                for(Component m:menu.getComponents())if(m instanceof JMenuItem mi)items.add(mi.getText());
+                seen.put(id,List.of(labels,fromRight,bar.getHeight(),items));
+            });
+            if(out!=null&&id.equals(devices.modId))shot(out.resolve("device-folders-bar.png"));
+        }
+        List<Object> nitro=seen.get(devices.modId),plain=seen.get(other);
+        @SuppressWarnings("unchecked") List<String> nl=(List<String>)nitro.get(0),pl=(List<String>)plain.get(0);
+        require(nl.size()==3&&nl.subList(1,3).equals(three)&&!nl.contains("Device folders…"),devices.modName+"'s bar is every mod's: "+nl);
+        require(pl.size()==3,"another mod's bar: "+pl);
+        require(nitro.get(1).equals(plain.get(1)),"the buttons are where they are for every mod: "+nitro.get(1)+" vs "+plain.get(1));
+        require(nitro.get(2).equals(plain.get(2)),"the same height: "+nitro.get(2));
+        require(!((List<?>)nitro.get(3)).contains("Device folders…"),"its right-click menu hasn't Device folders…: "+nitro.get(3));
+        require(((JButton)field("deviceFoldersButton")).getText().equals("Device Folders…"),"Devices › Installed has Device Folders…");
+    }
+    static void collect(Container c,List<JButton> out){
+        for(Component x:c.getComponents()){if(x instanceof JButton b)out.add(b);else if(x instanceof Container k)collect(k,out);}
+    }
+
     // ---- helpers --------------------------------------------------------------------------
     interface Body{void run() throws Exception;}
     static void on(Body b) throws Exception {
@@ -166,10 +207,12 @@ public class PatchbayDisabledSmoke {
         Method m=PatchbayWindow.class.getDeclaredMethod(name,types);m.setAccessible(true);
         try{return m.invoke(w,args);}catch(InvocationTargetException e){throw e.getCause() instanceof Exception x?x:e;}
     }
-    @SuppressWarnings("unchecked") static Set<String> disabled() throws Exception {return (Set<String>)field("disabled");}
-    @SuppressWarnings("unchecked") static Map<String,Boolean> requested() throws Exception {return (Map<String,Boolean>)field("requested");}
-    static List<PackageInventory.Entry> entries() throws Exception {return ((PackageInventory.Snapshot)field("snapshot")).entries();}
-    static PackageInventory.Entry entry(String id) throws Exception {return ((PackageInventory.Snapshot)field("snapshot")).find(id);}
+    /** The window's mods, ticks and issues ({@link ModsState}). */
+    static ModsState st() throws Exception {return (ModsState)field("st");}
+    static Set<String> disabled() throws Exception {return st().disabled;}
+    static Map<String,Boolean> requested() throws Exception {return st().requested;}
+    static List<PackageInventory.Entry> entries() throws Exception {return st().snapshot.entries();}
+    static PackageInventory.Entry entry(String id) throws Exception {return st().snapshot.find(id);}
     static List<String> rows() throws Exception {
         JTable t=(JTable)field("modsTable");Object model=t.getModel();
         Field rows=model.getClass().getDeclaredField("rows");rows.setAccessible(true);
@@ -180,10 +223,10 @@ public class PatchbayDisabledSmoke {
     static List<String> rowsOnEdt() throws Exception {List<String> r=new ArrayList<>();on(()->r.addAll(rows()));return r;}
     @SuppressWarnings("unchecked") static long issuesFor(String id) throws Exception {
         Path dir=entry(id).directory;
-        return ((List<PackageInventory.Issue>)field("allIssues")).stream().filter(i->i.packagePath().equals(dir)).count();
+        return st().allIssues.stream().filter(i->i.packagePath().equals(dir)).count();
     }
-    @SuppressWarnings("unchecked") static int blockers() throws Exception {return ((List<PackageInventory.Issue>)field("blockers")).size();}
-    @SuppressWarnings("unchecked") static String blockerText() throws Exception {return ((List<PackageInventory.Issue>)field("blockers")).toString();}
+    static int blockers() throws Exception {return st().blockers.size();}
+    static String blockerText() throws Exception {return st().blockers.toString();}
     @SuppressWarnings("unchecked") static JComboBox<String> showChoice() throws Exception {return (JComboBox<String>)field("show");}
     static String descriptionCell(int row) throws Exception {
         JTable t=(JTable)field("modsTable");

@@ -9,7 +9,7 @@ import bitwig.obf.svm; // a size policy
  * {@code Sxr(n, base)} clamps n between the base's minimum and maximum, and its plain {@code Sxr(n)}
  * clamps it to the widget's own preferred and maximum size, so a label always got at least the width
  * of its current text. On this base, {@link #exactly(long)} is exactly n whatever the widget shows:
- * a value text that changes never changes its cell, so the panel is never laid out again.
+ * a value text that changes never changes its cell, so the shell is never laid out again.
  * Fixed cells as in adoxe (Daniil)'s "Design: Device Panels" plug-in cards (his card's FLEX size spec).
  */
 final class FreeSize implements svm {

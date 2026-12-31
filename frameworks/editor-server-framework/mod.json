@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "package_type": "mod",
+  "mod": {
+    "id": "editor-server-framework",
+    "name": "Framework: Editor Server",
+    "version": "1.0.0",
+    "author": "shaboogen",
+    "description": "Lets mods open an editor page in the default browser, served from inside Bitwig to this computer only, with routes that read and change Bitwig",
+    "area": "Framework",
+    "documentation": "readme"
+  },
+  "built_against": {
+    "bitwig_version": "6.1.4",
+    "platform": "windows",
+    "architecture": "x64"
+  },
+  "helper": { "jar": "helper.jar" },
+  "requires": [
+    { "id": "notifications-framework", "min_version": "0.3.0-dev.1" }
+  ],
+  "resources": {
+    "readme": {
+      "kind": "file",
+      "path": "README.md",
+      "media_type": "text/markdown"
+    },
+    "core": {
+      "kind": "directory",
+      "path": "core"
+    }
+  }
+}

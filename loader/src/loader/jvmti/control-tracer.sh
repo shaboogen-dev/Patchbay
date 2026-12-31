@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sends status, start or stop to the Debug Mode tracer of the running BML session.
+# Sends status, start or stop to the Debug Mode tracer of the running Patchbay session.
 # The Linux and macOS counterpart of control-tracer.cmd.
 #   control-tracer.sh status|start|stop
 # The tracer acts on a JVMTI DataDumpRequest. jcmd (from a JDK, on PATH or in JAVA_HOME; on
@@ -16,7 +16,7 @@ case "$ACTION" in status|start|stop) ;; *)
 esac
 ACTIVE="$HERE/active-session.txt"
 if [ ! -f "$ACTIVE" ]; then
-  echo "ERROR: No active-session.txt. Launch Bitwig with launch-bitwig.sh first."
+  echo "ERROR: No active-session.txt. Launch Bitwig with patchbay-launch.sh first."
   exit 3
 fi
 value() { sed -n "s/^$1=//p" "$ACTIVE" | head -n 1 | tr -d '\r'; }
@@ -29,16 +29,18 @@ if [ -z "$CONTROL" ]; then
 fi
 
 numeric() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
-# Rediscover the Bitwig JVM every time rather than trusting a saved PID alone.
-PID=$(bml_bitwig_pid)
-if ! numeric "$PID"; then PID=$SAVED_PID; fi
-if ! numeric "$PID" || ! bml_alive "$PID"; then
+# The saved PID is the JVM this install's launch started (another Bitwig may be running too): use it while
+# it is still a Bitwig JVM; else rediscover one.
+PID=""
+if numeric "$SAVED_PID" && patchbay_bitwig_pids | grep -qx "$SAVED_PID"; then PID=$SAVED_PID; fi
+if ! numeric "$PID"; then PID=$(patchbay_bitwig_pid); fi
+if ! numeric "$PID" || ! patchbay_alive "$PID"; then
   echo "ERROR: Could not resolve a running Bitwig JVM PID."
   echo "Saved PID in active-session.txt: $SAVED_PID"
   exit 4
 fi
 
-if [ "$BML_OS" = Darwin ]; then
+if [ "$PATCHBAY_OS" = Darwin ]; then
   # /usr/bin/jcmd is only a stub when no JDK is installed.
   JCMD=""
   JH=${JAVA_HOME:-$(/usr/libexec/java_home 2>/dev/null || true)}

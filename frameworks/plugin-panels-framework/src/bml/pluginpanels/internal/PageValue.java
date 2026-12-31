@@ -12,7 +12,7 @@ import bitwig.obf.rMe; // a value a widget can show and set
 /**
  * The page a layout shows (its index, as an {@code Integer}), for Bitwig's page switcher; plus the
  * values its chooser binds to: one on/off value per tab, or a choice of page names for a dropdown.
- * Kept for as long as the panel exists (a rebuilt panel starts on the first page). A change reaches
+ * Kept for as long as the shell exists (a rebuilt shell starts on the first page). A change reaches
  * each listener as Bitwig's value-change event for the value it listens to (Bitwig's widget bindings
  * read the event as that), with that value's old and new state.
  */
@@ -31,6 +31,11 @@ final class PageValue implements rMe {
 
     int page() {
         return page;
+    }
+
+    /** The pages' names, in order. */
+    List<String> names() {
+        return names;
     }
 
     void page(int p) {

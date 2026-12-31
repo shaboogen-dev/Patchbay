@@ -17,7 +17,7 @@ import bml.api.Bml;
  * folder is used as Bitwig's own icon, by its path there. A mod's own SVG file is given a path of
  * its own, which Bitwig's icon loader is answered for from the mod's file.
  */
-final class Icons {
+public final class Icons {
     /** Bitwig's icon paths are relative to its {@code resources/icons} folder. */
     private static final String BITWIG_ICONS = "icons/";
     /** The icon paths mods' own SVG files are served under (they must end in .svg to load as SVG). */
@@ -31,7 +31,7 @@ final class Icons {
     }
 
     /** The icon path for a resource a mod declares, or {@code null} (logged) if it can't be an icon. */
-    static String path(String modId, String resourceId) {
+    public static String path(String modId, String resourceId) {
         if (resourceId == null) return null;
         try {
             Bml.Mod mod = Bml.mod(modId);

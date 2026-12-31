@@ -1,10 +1,10 @@
 // Round trip check: node test/roundtrip.js <layout.json | parameters.json> ...
 // A layout is read, checked and written again; the written JSON must read the same (key order is reported).
-// A parameter sheet prints the builder's hints per parameter.
+// A parameter sheet prints the designer's hints per parameter.
 "use strict";
 const fs = require("fs");
 const path = require("path");
-require(path.join(__dirname, "..", "core.js"));
+require(path.join(__dirname, "..", "..", "package", "builder", "layout.js"));
 const PPB = globalThis.PPB;
 
 let failed = false;

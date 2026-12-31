@@ -92,7 +92,7 @@ class Fixture:
         (self.root/'config').mkdir(parents=True);(self.root/'config/portable').write_text('')
         if not (self.root/'config/portable').exists():raise SystemExit('No config/portable: refusing to run')
         self.env={k:v for k,v in os.environ.items() if not k.startswith('BML_')}
-        self.env.update(LOCALAPPDATA=str(tmp/'peruser'),XDG_CONFIG_HOME=str(tmp/'peruser'),BML_PREPARE_FRESH='1')
+        self.env.update(LOCALAPPDATA=str(tmp/'peruser'),XDG_CONFIG_HOME=str(tmp/'peruser'),PATCHBAY_PREPARE_FRESH='1')
         self.bin=tmp/'bitwig/bin';self.bin.mkdir(parents=True)
         java=Path(os.environ['JAVA_HOME'])/'bin'/('java.exe' if os.name=='nt' else 'java') if 'JAVA_HOME' in os.environ else Path(shutil.which('java'))
         shutil.copytree(java.parent.parent,tmp/'bitwig/jre',dirs_exist_ok=True,ignore=shutil.ignore_patterns('jmods','include','legal','demo','man','src.zip'))
@@ -119,14 +119,14 @@ class Fixture:
         all_targets={'tick':{'kind':'method','owner':'example/Page','name':'tick','descriptor':'()V'}}
         all_targets.update(targets or {})
         (folder/'mod.json').write_text(json.dumps({'manifest_version':2,
-            'mod':{'id':mod,'name':mod,'version':'1.0.0','author':'BML','description':'Field fixture'},
+            'mod':{'id':mod,'name':mod,'version':'1.0.0','author':'Patchbay','description':'Field fixture'},
             'built_against':{'bitwig_version':'6.1.3','platform':'windows','architecture':'x64'},
             'helper':{'jar':'helper.jar','class':cls or f'demo.{pkg}.H'},
             'targets':all_targets,
             'hooks':[{'id':'tick','target':'tick','transform':'INSERT_AT_ENTRY','bridge':{'method':'tick','descriptor':'(Lexample/Page;)V','args':['this']}}],
             'fields':fields,'opens':list(opens),'trace_targets':[]}))
     def prepare(self):
-        return run(['java','-cp',self.loader/'app/bml-control.jar','dev.bitwigre.bml.JavaPreparer','--loader-root',self.loader,
+        return run(['java','-cp',self.loader/'app/patchbay.jar','patchbay.loader.JavaPreparer','--loader-root',self.loader,
                     '--bitwig-bin',self.bin,'--mods-root',self.mods],self.env)
     def clear(self):
         if self.mods.exists():shutil.rmtree(self.mods)
@@ -162,7 +162,7 @@ def one(owner):
 
 def main():
     core=Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parents[2]
-    if not (core/'loader/app/bml-control.jar').is_file():
+    if not (core/'loader/app/patchbay.jar').is_file():
         raise SystemExit(f'No built loader in {core}: run from an unpacked core ZIP or name one')
     print('Loader under test:',core)
     with tempfile.TemporaryDirectory(prefix='bml-add-field-') as d:

@@ -8,6 +8,8 @@ import bitwig.obf.bmf; // the right-click menu builder of one kind of selection
 
 /** Bitwig's kinds of selection, each with its own right-click menu builder. */
 final class Selections {
+    /** The kind of a device's modulators. */
+    static final String MODULATOR = "modulator";
     private static final Set<String> SEEN = Collections.synchronizedSet(new HashSet<>());
 
     private Selections() {

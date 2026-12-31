@@ -1,14 +1,16 @@
 # Framework: Actions and Menus
 
-Framework: Actions and Menus does nothing on its own. It gives modders an API for adding their own actions to Bitwig and placing them, or Bitwig's own actions, in Bitwig's menus, and for giving Bitwig's buttons modifier clicks named in the status bar hint.
+Framework: Actions and Menus does nothing on its own, so if you installed it because another mod needs it, there is nothing to set up and it has no settings. The actions your mods add are listed in Settings > Shortcuts, where you can give them keys.
+
+For modders, it is an API for adding their own actions to Bitwig and placing them, or Bitwig's own actions, in Bitwig's menus, and for giving Bitwig's buttons modifier clicks named in the status bar hint.
 
 Each action is a real Bitwig action: the user can give it a shortcut in Settings > Shortcuts and find it in the Commander, unless the mod makes it menu-only. The framework creates the Bitwig action, registers it, binds it in every project window (or on the widgets the mod names) and places it in the menus the mod names. The mod never touches Bitwig's action internals.
 
 <!-- image: a right-click menu with Bitwig's entries, a separator, then a mod's submenu and actions -->
 
 - Mod ID: `action-menu-composition-framework`. Java package: `bml.actions`.
-- Built against Bitwig 6.1.4; prepares on Bitwig 6.0 to 6.1.7.
-- Needs Patchbay 0.34.0-dev.7 or later (manifest `registrations` and `bitwig` resources, `bml.api.Bml`).
+- Built against Bitwig 6.1.4 (Windows x64). Will map to all Bitwig versions Patchbay supports on Windows, macOS and Linux.
+- Needs Patchbay 0.36.0-dev.17 or later.
 
 ## Contributing actions
 
@@ -27,7 +29,7 @@ A mod contributes in three steps.
 ]
 ```
 
-The mod's registration jar is merged and translated by the loader like hook code, so the provider can use Bitwig's classes directly.
+The mod's registration jar is merged and translated by Patchbay like hook code, so the provider can use Bitwig's classes directly.
 
 **2. Add the descriptor** (`actions.properties`) to the mod's `package/` folder, so it lands next to `mod.json`:
 
@@ -89,7 +91,7 @@ In menus, an action appears as one of Bitwig's own action rows: its label (or me
 
 <!-- image: Settings > Shortcuts with a mod's actions under a category of the mod's own -->
 
-**Action IDs are stored by Bitwig** in the user's shortcut assignments. Never change one after release. Use the mod ID as a prefix (`my_mod_...`) so IDs from different mods can't collide; the framework refuses a second action with the same ID (the first, by mod ID, is kept).
+**Action IDs are stored by Bitwig** in the user's shortcut assignments. Never change one after release. Use the mod ID as a prefix (`my_mod_...`) so IDs from different mods can't collide; the framework refuses a second action with the same ID (the first, by mod ID, is kept). An ID starts with a letter and holds only letters, digits, `_`, `.` and `-`; submenu, category and click IDs follow the same rule.
 
 ## Where an action is bound
 
@@ -150,7 +152,7 @@ A mod category with one of these IDs means Bitwig's. An unknown ID lists the act
 
 ## Submenus
 
-`actions.submenu(submenuId, label)` declares a submenu and returns a builder with `.in(Menu...)` and its own `.action(...)` and `.submenu(...)`. Submenus nest freely. A submenu is shown only when at least one of its items is visible. Submenu IDs must be unique within the mod.
+`actions.submenu(submenuId, label)` declares a submenu and returns a builder with `.in(Menu...)` and its own `.action(...)` and `.submenu(...)`. Submenus nest freely. A submenu is shown only when at least one of its items is visible. Submenu IDs must be unique within the mod: declaring one twice is an error in `declare`, and the mod's actions are skipped and logged.
 
 ## Bitwig's own actions in menus
 
@@ -180,6 +182,8 @@ actions.bitwigAction("paste_and_push").in(Menu.selection("arranger_clip_time_sel
 
 A resource that isn't declared, a `bitwig` resource outside `icons/`, or a file that isn't an SVG is logged and the action shown without an icon. The resource IDs are the mod's own; the framework reads them from the mod that declared the action.
 
+**Icons on Bitwig's own widgets.** `bml.actions.ModIcons.name(modId, resourceId)` gives the name Bitwig loads an icon resource by, for any of Bitwig's widgets that take an icon name (a button's icon, say), with no registration: a `bitwig` resource's path under `icons/`, or the name the framework serves the mod's own SVG under. It is null (logged) for a resource that isn't declared or can't be an icon, as above.
+
 ## Where items appear
 
 <!-- image: a toolbar dropdown (the device header menu) with a mod item after Bitwig's entries -->
@@ -198,6 +202,7 @@ The framework decides only position. In each menu, mod entries come after Bitwig
 | `selectionToolbar(kindId)` | `selection-toolbar:<kind>` | The toolbar dropdown of one kind of selection (e.g. `selectionToolbar("device")` is the device header menu) | `selectionKind()` |
 | `CLIP_SLOT` | `clip-slot` | Empty clip launcher slot right-click (a slot with a clip opens its clip's selection menu) | `slot()` |
 | `BROWSER_ITEM` | `browser-item` | Right-click on an item in the browser's result list | `item()`, `items()` |
+| `BROWSER_LOCATION` | `browser-location` | Right-click on a row of the browser's Locations filter, where Bitwig's own "Reindex location" is | `location()` (when one library location is selected; `null` with several rows selected and for other rows, such as plug-in locations) |
 | `PLAY` | `play` | The Play menu: the dropdown beside the transport's Play button, after Bitwig's Play options | nothing (`widget()` only) |
 
 A device's right-click menu is both `DEVICE` and the `device` selection menu; an action placed in both appears once.
@@ -224,6 +229,8 @@ Bitwig builds the right-click menu (and toolbar dropdown) of everything that can
 
 Seen in use (Bitwig 6.1.4): an arranger clip, automation clips included, is `arranger_clip` (Bitwig picks the menu by where the selection lives, not by the clip's content); a note in the detail editor is `arranger_clip_instrument_note` or `launcher_clip_instrument_note`; an audio event is `arranger_clip_audio_note` (or its launcher counterpart); a time selection in an arranger clip is `arranger_clip_time_selection`. Kinds with no right-click menu (such as `automation_lane`) never show items.
 
+**Modulators.** `selection("modulator")` is the right-click menu of a device's modulators: a modulator in its slot (from 0.10.0-dev.5), its expanded view, and an empty slot. Read the clicked modulator from `modulator()`, not from the selection. A knob in the slot or the expanded view keeps its own menu, `PARAMETER`.
+
 The framework logs each kind the first time its menu or toolbar dropdown opens (`selection menu opened: <kind> ...`, `selection toolbar menu opened: <kind>`), so a later Bitwig's kinds can be read from a Debug session's log.
 
 ## ActionContext
@@ -241,12 +248,18 @@ What the action was invoked on. Every getter except `widget()` returns `null` wh
 | `slot()` | The clicked empty clip slot (Bitwig's slot object). |
 | `item()` | The clicked browser item (Bitwig's object for it). |
 | `items()` | The browser items selected when the menu opened. |
+| `location()` | The clicked library location in the browser's Locations filter (Bitwig's object for it), when it is the only row selected. |
+| `gridModules()` | The Grid modules selected when a `module` selection menu opened, in the selection's order (Bitwig's module objects). Empty, never `null`, for any other menu. From 0.10.0-dev.4. |
+| `gridDevice()` | The Grid device holding `gridModules()` (Bitwig's device object), or `null` when there are none. From 0.10.0-dev.4. |
+| `modulator()` | The modulator that was right-clicked, in its slot or in its expanded view (Bitwig's modulator object), whatever is selected. `null` on an empty slot and in any other menu. A modulator whose file is missing is given too, without contents. From 0.10.0-dev.5. |
 
 Bitwig's objects are returned as `Object`; a mod built with the mod kit casts them to the Bitwig class it expects (`bitwig.obf...`). The context is captured when the menu opens, so it stays correct if the selection changes before the item is chosen.
 
 `ActionContext`'s static methods and `withWidget` are the framework's own way of building contexts; mods only read contexts.
 
 ## Modifier clicks
+
+`Clicks` fills the status bar's hints part (right): what you can do with the widget, tied to real gestures. What is under the pointer, its name and value, goes in the description part (left), through Framework: Interface's `StatusBar.pairs`. Rule of thumb: values go in pairs, actions go in hints. Never put an action in pairs or a value in hints.
 
 `bml.actions.Clicks` gives one of Bitwig's buttons a Shift-click, Ctrl-click (Cmd-click on macOS) or other modifier click, named in Bitwig's status bar hint the way Bitwig names its own ("SHIFT+CLICK Arm exclusively"). A mod calls it from its own code, usually a hook on the method that builds the button. It needs no registration: add the framework to `requires` and compile against its `helper.jar`.
 

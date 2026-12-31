@@ -2,7 +2,7 @@ from pathlib import Path
 import os, subprocess, tempfile, zipfile, sys
 ROOT=Path(__file__).resolve().parents[3]
 R=Path(__file__).resolve().parents[2]
-REMAPPER=Path(sys.argv[1]) if len(sys.argv)>1 else R/'loader/tools/bitwig-helper-remapper.jar'
+REMAPPER=Path(sys.argv[1]) if len(sys.argv)>1 else R/'loader/tools/patchbay-helper-remapper.jar'
 def call(args, env=None):
  p=subprocess.run([str(x) for x in args],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env)
  if p.returncode: raise RuntimeError(f'{p.returncode}: {args}\n{p.stdout}\n{p.stderr}')

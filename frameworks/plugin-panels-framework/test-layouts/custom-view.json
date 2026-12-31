@@ -1,0 +1,7 @@
+{
+  "match": { "name": "Custom View Test" },
+  "columns": [
+    { "items": [ { "view": "test-levels-roles", "roles": { "Amount": "Mix", "Switch": null } } ] },
+    { "items": [ { "canvas": [ { "view": "test-levels-roles", "width": 140, "height": 70, "x": 0, "y": 0 } ], "width": 150, "height": 80 } ] }
+  ]
+}

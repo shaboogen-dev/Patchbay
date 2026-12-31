@@ -1,5 +1,5 @@
 from pathlib import Path
-import tempfile, subprocess, zipfile
+import os, tempfile, subprocess, zipfile
 ROOT=Path(__file__).resolve().parents[2]
 def run(*cmd,expect=0):
  r=subprocess.run(list(map(str,cmd)),capture_output=True,text=True)
@@ -33,8 +33,8 @@ M\told/Two\tmethod\t(I)Ljava/lang/String;\ttwo/NewTwo\tsecondName\t(I)Ljava/lang
 F\told/One\tfield\tI\tone/NewOne\tnewField\tI
 F\told/Two\tfield\tI\ttwo/NewTwo\tsecondField\tI
 ''')
- output=run('java','-jar',ROOT/'loader/tools/bitwig-helper-remapper.jar',p/'original.jar',p/'prepared.jar',p/'map.tsv',p/'missing.tsv',p/'report.txt')
+ output=run('java','-jar',ROOT/'loader/tools/patchbay-helper-remapper.jar',p/'original.jar',p/'prepared.jar',p/'map.tsv',p/'missing.tsv',p/'report.txt')
  assert 'runtime_reflection_bridge_calls=' in output
- result=run('java','-Xverify:all','-cp',str(p/'prepared.jar')+':'+str(p/'classes'),'Runner')
+ result=run('java','-Xverify:all','-cp',str(p/'prepared.jar')+os.pathsep+str(p/'classes'),'Runner')
  assert 'AB78' in result,result
  print('PASS: shared method/field strings dispatched to two distinct target owners; class-name compatibility + verifier PASS; result='+result.strip())

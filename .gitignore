@@ -36,6 +36,15 @@ jre/
 *.jmod
 *.jsa
 
-# Bundled fonts (SIL OFL): third-party, kept out of git; sources and SHA-256 in loader/src/loader/app/resources/dev/bitwigre/bml/fonts/FONTS.md
-loader/src/loader/app/resources/dev/bitwigre/bml/fonts/*.ttf
-loader/src/loader/app/resources/dev/bitwigre/bml/fonts/OFL-*.txt
+# Bundled fonts (SIL OFL): third-party, kept out of git; sources and SHA-256 in loader/src/loader/app/resources/patchbay/loader/fonts/FONTS.md
+loader/src/loader/app/resources/patchbay/loader/fonts/*.ttf
+loader/src/loader/app/resources/patchbay/loader/fonts/OFL-*.txt
+# The same Outfit files, for the Designer editors' own UI (Framework: Editor Server's core); see its fonts/FONTS.md
+frameworks/editor-server-framework/package/core/fonts/*.ttf
+frameworks/editor-server-framework/package/core/fonts/OFL-*.txt
+
+# Framework: Shell's local test shells for real plug-ins: a person's own designs, not for publishing
+/frameworks/plugin-panels-framework/test-components/
+/frameworks/plugin-panels-framework/test-layouts/shaperbox-3.json
+/frameworks/plugin-panels-framework/test-layouts/surge-xt.json
+/frameworks/plugin-panels-framework/test-layouts/valhalla-vintageverb.json

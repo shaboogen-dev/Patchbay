@@ -3,10 +3,10 @@
   "package_type": "mod",
   "mod": {
     "id": "plugin-panels-framework",
-    "name": "Framework: Plug-in Panels",
-    "version": "0.3.0-dev.2",
+    "name": "Framework: Shell",
+    "version": "1.0.0",
     "author": "shaboogen",
-    "description": "Shows a plug-in's parameters as a panel of Bitwig's own knobs, dropdowns and buttons, laid out by a panel file you choose",
+    "description": "Shows a plug-in in a native shell: its parameters on Bitwig's own knobs, dropdowns and buttons, laid out by a file in a folder you choose",
     "area": "Framework",
     "documentation": "readme"
   },
@@ -15,8 +15,13 @@
     "platform": "windows",
     "architecture": "x64"
   },
+  "loader": {"min_version": "0.37.0-dev.47"},
   "requires": [
-    { "id": "action-menu-composition-framework", "min_version": "0.6.0-dev.1" }
+    { "id": "editor-server-framework", "min_version": "0.1.0-dev.45" },
+    { "id": "preferences-composition-framework", "min_version": "1.1.0-dev.5" },
+    { "id": "browser-framework", "min_version": "0.4.0-dev.2" },
+    { "id": "custom-device-registrar", "min_version": "1.9.0-dev.17" },
+    { "id": "panel-management-framework", "min_version": "0.5.0-dev.8" }
   ],
   "resources": {
     "readme": {
@@ -25,23 +30,17 @@
       "media_type": "text/markdown"
     }
   },
-  "component_groups": {
-    "panels": {
-      "name": "Panels",
-      "selection": "multiple",
-      "minimum": 0,
-      "interface_version": "1",
-      "required_resources": {
-        "panel": { "kind": "file" }
-      },
-      "detect": { "panel": "*.json" }
-    }
-  },
   "registrations": [
     {
-      "id": "actions",
-      "consumer": "action-menu-composition-framework",
-      "descriptor": "actions.properties",
+      "id": "editor",
+      "consumer": "editor-server-framework",
+      "descriptor": "editor.properties",
+      "jar": "helper.jar"
+    },
+    {
+      "id": "preferences",
+      "consumer": "preferences-composition-framework",
+      "descriptor": "preferences.properties",
       "jar": "helper.jar"
     }
   ]

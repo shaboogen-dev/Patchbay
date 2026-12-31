@@ -19,6 +19,10 @@ public final class ActionContext {
     private Object slot;
     private Object item;
     private List<Object> items;
+    private Object location;
+    private List<Object> gridModules = List.of();
+    private Object gridDevice;
+    private Object modulator;
 
     private ActionContext(Menu menu) {
         this.menu = menu;
@@ -42,6 +46,10 @@ public final class ActionContext {
         c.slot = slot;
         c.item = item;
         c.items = items;
+        c.location = location;
+        c.gridModules = gridModules;
+        c.gridDevice = gridDevice;
+        c.modulator = modulator;
         return c;
     }
 
@@ -57,6 +65,21 @@ public final class ActionContext {
         ActionContext c = new ActionContext(Menu.selection(kindId));
         c.selectionKind = kindId;
         c.selection = selection;
+        return c;
+    }
+
+    /** For the framework: the context of a {@code module} selection right-click, with the Grid modules in it and their device. */
+    public static ActionContext gridSelection(String kindId, Object selection, List<?> modules, Object device) {
+        ActionContext c = selection(kindId, selection);
+        c.gridModules = modules == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(modules));
+        c.gridDevice = device;
+        return c;
+    }
+
+    /** For the framework: the context of a {@code modulator} right-click, with the clicked modulator ({@code null}: an empty slot). */
+    public static ActionContext modulatorSelection(String kindId, Object selection, Object modulator) {
+        ActionContext c = selection(kindId, selection);
+        c.modulator = modulator;
         return c;
     }
 
@@ -91,6 +114,13 @@ public final class ActionContext {
         ActionContext c = new ActionContext(Menu.BROWSER_ITEM);
         c.item = item;
         c.items = items == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(items));
+        return c;
+    }
+
+    /** For the framework: the context of a right-click in the browser's Locations filter. */
+    public static ActionContext browserLocation(Object location) {
+        ActionContext c = new ActionContext(Menu.BROWSER_LOCATION);
+        c.location = location;
         return c;
     }
 
@@ -148,5 +178,35 @@ public final class ActionContext {
     /** The browser items selected when the menu opened (usually including the clicked one). */
     public List<Object> items() {
         return items;
+    }
+
+    /**
+     * The Grid modules selected when a {@code module} selection menu opened, in the selection's order:
+     * Bitwig's module objects. Empty, never null, for any other menu, a shortcut or the Commander.
+     */
+    public List<Object> gridModules() {
+        return gridModules;
+    }
+
+    /** The Grid device holding {@link #gridModules()}: Bitwig's device object, or {@code null} when there are none. */
+    public Object gridDevice() {
+        return gridDevice;
+    }
+
+    /**
+     * The modulator that was right-clicked, in its slot or in its expanded view: Bitwig's modulator
+     * object. It is the clicked one, whatever is selected. {@code null} on an empty slot and in any
+     * other menu. A modulator whose file is missing is given too; it has no contents.
+     */
+    public Object modulator() {
+        return modulator;
+    }
+
+    /**
+     * The clicked library location in the browser's Locations filter: Bitwig's object for it. Not
+     * provided for other rows of that filter, such as plug-in locations.
+     */
+    public Object location() {
+        return location;
     }
 }

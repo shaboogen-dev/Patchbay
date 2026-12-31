@@ -16,14 +16,14 @@ import bitwig.obf.rMe; // a value a widget can show and set
 import com.bitwig.flt.widget.core.device.OFG; // Bitwig's body for a plug-in device
 
 /**
- * The modes of a right-hand toolbar bar with a list switch: Layout (the panel), List (Bitwig's own
+ * The modes of a right-hand toolbar bar with a list switch: Layout (the shell), List (Bitwig's own
  * parameter list, with its search field above it) and Bitwig's other pages (Programs, sidechain,
  * outputs). Exactly one is lit: Layout and List are our two views of Bitwig's Parameters page, lit only
  * while that page shows; the other pages are Bitwig's own tabs on the same page state.
  *
  * <p>One per plug-in body, kept across Bitwig's rebuilds of the Parameters page (Bitwig builds the page
  * again every time it is shown: the first list switch, tied to the first page, stopped working after
- * a visit to the sidechain page). Each rebuild attaches its panel and list. A new body starts on Layout.
+ * a visit to the sidechain page). Each rebuild attaches its shell and list. A new body starts on Layout.
  */
 final class ViewModes {
     private static final Map<OFG, ViewModes> BODIES = new WeakHashMap<>();
@@ -76,6 +76,12 @@ final class ViewModes {
         return bodyUnits;
     }
 
+    /** Another shell is about to be built for the body: it measures and keeps its own width. */
+    void forgetWidth() {
+        bodyUnits = 0;
+        barUnits = 0;
+    }
+
     /**
      * The body's width, kept on every page and in both views: {@code bodyUnits} in all, {@code barUnits} of it
      * the bar's. Bitwig's list gets the rest: shown, it otherwise brings its own width (the device shrank in List
@@ -92,10 +98,10 @@ final class ViewModes {
         OFG b = body.get();
         if (b != null) b.a_(FreeSize.exactly(bodyUnits)); // again: a rebuilt page doesn't change it
         dve l = list.get();
-        // the list fills the pages' area as the panel's does (it has no width of its own): an exact list width
+        // the list fills the pages' area as the shell's does (it has no width of its own): an exact list width
         // (body - bar) rounded its half pixels differently from the area left beside the bar, 1 px apart at 150%
         if (l != null) l.a_(FreeSize.FREE);
-        // the pages' area too, beside the bar: the panel and Bitwig's list wanted different widths, and Bitwig gave the
+        // the pages' area too, beside the bar: the shell and Bitwig's list wanted different widths, and Bitwig gave the
         // half pixels (1.5 px per unit at 150%) to the bar or to the pages depending on them: the bar moved 1 px
         dve pages = pagesPart.get();
         if (pages != null) pages.a_(FreeSize.FREE);
@@ -124,7 +130,7 @@ final class ViewModes {
         }));
     }
 
-    /** A Parameters page was built: its panel and Bitwig's list (null without a list), shown as the mode says. */
+    /** A Parameters page was built: its shell and Bitwig's list (null without a list), shown as the mode says. */
     void attach(dve panel, dve list) {
         this.panel = new WeakReference<>(panel);
         this.list = new WeakReference<>(list);
@@ -205,7 +211,7 @@ final class ViewModes {
         listening = true;
     }
 
-    /** The Layout mode's value (its button lit while the panel shows). */
+    /** The Layout mode's value (its button lit while the shell shows). */
     AQw layout() {
         listen();
         return new Mode(false);

@@ -3,6 +3,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.*;
 
 /**
@@ -16,6 +17,12 @@ import java.util.zip.*;
 public final class HelperBytecodeRemapper {
     private record Member(String owner,String name,String descriptor) {}
     private record Key(String owner,String name,String descriptor) {}
+    /** Remap tables read so far, by file (path, size and modification time). The loader's preparer runs
+     *  this tool once per mod, all in one JVM, and the mods written against one Bitwig build share a table
+     *  of several hundred thousand rows, so it is read once. A run adds its mod's own rows and counts what
+     *  it translates, so each works on its own copy(); the shared table is only read. The preparer loads
+     *  this tool once per preparation, so nothing here outlives one preparation. */
+    private static final Map<String,Mapping> LOADED=new ConcurrentHashMap<>();
     private static final class Mapping {
         final Map<String,String> classes = new HashMap<>();
         final Map<String,List<String>> sourceParents=new HashMap<>();
@@ -23,6 +30,7 @@ public final class HelperBytecodeRemapper {
         final Map<Key,Member> methods = new HashMap<>(), fields = new HashMap<>();
         int remappedClasses, remappedMethods, remappedFields, remappedReflectiveNames, remappedClassNameLiterals, remappedOverrides;
         int unresolvedReflectionSites, sharedReflectionLiteralConflicts, bridgeInvocations, bridgeClasses;
+        int remappedLambdaSites;
         final Set<String> warnings = new TreeSet<>();
         final Set<String> reflectionGaps = new TreeSet<>();
         public String map(String internalName) {
@@ -51,6 +59,25 @@ public final class HelperBytecodeRemapper {
             }
             if(!name.equals(member.name))remappedFields++;
             return member.name;
+        }
+        /** A fresh Mapping with the same rows (no counts, warnings or gaps yet). */
+        Mapping copy() {
+            Mapping c=new Mapping();
+            c.classes.putAll(classes);c.methods.putAll(methods);c.fields.putAll(fields);
+            sourceParents.forEach((k,v)->c.sourceParents.put(k,new ArrayList<>(v)));
+            return c;
+        }
+        /** The rows of this table file, read once per JVM; callers copy() before changing anything. */
+        static Mapping shared(Path file) throws IOException {
+            Path f=file.toAbsolutePath().normalize();
+            String key=f+"|"+Files.size(f)+"|"+Files.getLastModifiedTime(f).toMillis();
+            try {
+                return LOADED.computeIfAbsent(key,k->{
+                    Mapping m=new Mapping();
+                    try {m.load(f);} catch(IOException ex) {throw new UncheckedIOException(ex);}
+                    return m;
+                });
+            } catch(UncheckedIOException ex) {throw ex.getCause();}
         }
         void load(Path file) throws IOException {
             InputStream input=Files.newInputStream(file);
@@ -168,6 +195,76 @@ public final class HelperBytecodeRemapper {
                     p+=6+len;
                     if(p>body.length)throw new IOException("Truncated class method attributes");
                 }
+            }
+            return result;
+        }
+        /** A lambda or method reference: an invokedynamic whose bootstrap is LambdaMetafactory.metafactory or
+         *  altMetafactory. The call site's NameAndType names the functional interface's method ({@code name}),
+         *  and its type returns the interface ({@code fi}); the bootstrap's first argument is the method's
+         *  erased type ({@code sam}). altMetafactory adds marker interfaces and bridge types, which the
+         *  generated class implements under the same name. All as in the source, before any remapping. */
+        record LambdaSite(int index,String name,String fi,String sam,List<String> markers,List<String> bridges,boolean serializable) {}
+        private static final String METAFACTORY="java/lang/invoke/LambdaMetafactory";
+        List<LambdaSite> lambdaSites() throws IOException {
+            Map<Integer,int[]> bootstraps=bootstrapMethods();
+            List<LambdaSite> result=new ArrayList<>();
+            if(bootstraps.isEmpty())return result;
+            for(int i=1;i<pool.size();i++) {
+                Entry e=pool.get(i);
+                if(e==null||e.tag()!=18)continue;
+                int[] bsm=bootstraps.get(e.a());
+                if(bsm==null||bsm.length<4)continue;
+                Entry handle=at(bsm[0]);
+                if(handle.tag()!=15)continue;
+                Entry ref=at(handle.b());
+                if(!(ref.tag()==10||ref.tag()==11)||!nameOf(ref.a()).equals(METAFACTORY))continue;
+                String factory=utf(at(ref.b()).a());
+                boolean alt=factory.equals("altMetafactory");
+                if(!alt&&!factory.equals("metafactory"))continue;
+                Entry nt=at(e.b());
+                String name=utf(nt.a()),type=utf(nt.b());
+                int close=type.lastIndexOf(')');
+                if(close<0||close+2>=type.length()||type.charAt(close+1)!='L'||!type.endsWith(";"))continue;
+                String fi=type.substring(close+2,type.length()-1);
+                Entry sam=at(bsm[1]);
+                if(sam.tag()!=16)continue;
+                List<String> markers=new ArrayList<>(),bridges=new ArrayList<>();
+                boolean serializable=false;
+                if(alt&&bsm.length>4) {
+                    // altMetafactory: samType, implMethod, instantiatedType, flags, [markerCount, markers...], [bridgeCount, bridges...]
+                    int k=4,flags=intArg(bsm[k++]);
+                    serializable=(flags&1)!=0;
+                    if((flags&2)!=0&&k<bsm.length){int n=intArg(bsm[k++]);for(int j=0;j<n&&k<bsm.length;j++)markers.add(nameOf(bsm[k++]));}
+                    if((flags&4)!=0&&k<bsm.length){int n=intArg(bsm[k++]);for(int j=0;j<n&&k<bsm.length;j++){Entry b=at(bsm[k++]);if(b.tag()==16)bridges.add(utf(b.a()));}}
+                }
+                result.add(new LambdaSite(i,name,fi,utf(sam.a()),markers,bridges,serializable));
+            }
+            return result;
+        }
+        private int intArg(int index)throws IOException {
+            Entry e=at(index);if(e.tag()!=3)throw new IOException("Expected Integer constant at "+index);
+            return (int)e.bits();
+        }
+        /** The BootstrapMethods attribute: by index, the method handle followed by the arguments' constant indices. */
+        private Map<Integer,int[]> bootstrapMethods() throws IOException {
+            int p=6,interfaces=u2(body,p);p+=2+2*interfaces;
+            p=skipMembers(body,p); // fields
+            p=skipMembers(body,p); // methods
+            int attrs=u2(body,p);p+=2;
+            Map<Integer,int[]> result=new HashMap<>();
+            for(int a=0;a<attrs;a++) {
+                int nameIndex=u2(body,p),len=i4(body,p+2);
+                if(len<0||p+6+len>body.length)throw new IOException("Truncated class attributes");
+                if(utf(nameIndex).equals("BootstrapMethods")) {
+                    int q=p+6,count=u2(body,q);q+=2;
+                    for(int b=0;b<count;b++) {
+                        int handle=u2(body,q),n=u2(body,q+2);q+=4;
+                        int[] entry=new int[n+1];entry[0]=handle;
+                        for(int j=0;j<n;j++){entry[j+1]=u2(body,q);q+=2;}
+                        result.put(b,entry);
+                    }
+                }
+                p+=6+len;
             }
             return result;
         }
@@ -802,6 +899,8 @@ public final class HelperBytecodeRemapper {
             // Capture all member reference lookups before any constant-pool mutations.
             record Ref(int index,int tag,int classIdx,int natIdx,String owner,String name,String desc) {}
             List<Ref> refs=new ArrayList<>();
+            // Lambdas and method references, read before anything changes (names may overlap across builds).
+            List<LambdaSite> lambdas=lambdaSites();
             int initial=pool.size();
             for(int i=1;i<initial;i++) {
                 Entry e=pool.get(i);if(e==null||!(e.tag()==9||e.tag()==10||e.tag()==11))continue;
@@ -861,6 +960,43 @@ public final class HelperBytecodeRemapper {
                 Entry old=pool.get(r.index());
                 pool.set(r.index(),new Entry(old.tag(),old.a(),putNameType(name,desc),0,null));
             }
+            for(LambdaSite site:lambdas)rewriteLambda(site,mapping);
+        }
+        /** A lambda or method reference implements its interface's method under the name in its call site, so
+         *  that name is translated like an override: the generated class then has the method the installed
+         *  Bitwig calls. The call site's type was translated with the other descriptors. */
+        private void rewriteLambda(LambdaSite site,Mapping mapping)throws IOException {
+            String own=className(),where=own+": lambda for "+site.fi()+"."+site.name()+site.sam();
+            Member target=mapping.methods.get(new Key(site.fi(),site.name(),site.sam()));
+            String name=site.name();
+            if(target!=null) {
+                if(!target.owner().equals(mapping.classes.getOrDefault(site.fi(),site.fi()))) {
+                    mapping.warnings.add("Lambda interface method owner does not match class mapping: "+where+" -> "+target);
+                    return;
+                }
+                name=target.name();
+            }
+            // The generated class implements every bridge and marker method under this one name.
+            for(String bridge:site.bridges()) {
+                Member b=mapping.methods.get(new Key(site.fi(),site.name(),bridge));
+                if(b!=null&&!b.name().equals(name))
+                    mapping.warnings.add("Lambda bridge is translated to another name: "+where+" bridge "+bridge+" -> "+b.name()+", call site -> "+name);
+            }
+            for(String marker:site.markers()) {
+                List<String> types=new ArrayList<>(site.bridges());types.add(site.sam());
+                for(String t:types) {
+                    Member m=mapping.methods.get(new Key(marker,site.name(),t));
+                    if(m!=null&&!m.name().equals(name))
+                        mapping.warnings.add("Lambda marker interface method is translated to another name: "+where+" marker "+marker+" -> "+m.name()+", call site -> "+name);
+                }
+            }
+            if(name.equals(site.name()))return;
+            if(site.serializable())
+                mapping.warnings.add("Serializable lambda on a translated method: "+where+" -> "+name+"; its $deserializeLambda$ still compares the old name");
+            Entry e=pool.get(site.index());
+            Entry nt=at(e.b());
+            pool.set(site.index(),new Entry(18,e.a(),putNameType(name,utf(nt.b())),0,null));
+            mapping.remappedLambdaSites++;mapping.remappedMethods++;
         }
         byte[] save()throws IOException {
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
@@ -920,6 +1056,15 @@ public final class HelperBytecodeRemapper {
                 if(e.tag()==9)candidateFields.add(key);else candidateMethods.add(key);
             }
         }
+        // A lambda's interface method may be inherited (a Bitwig interface extending another, or a mod's own
+        // interface extending Bitwig's): resolved like an inherited call.
+        for(ClassFile f:sourceFiles) for(ClassFile.LambdaSite site:f.lambdaSites()) {
+            String fi=site.fi();
+            if(helper.containsKey(fi) || (mapping.classes.containsKey(fi) && mapping.sourceParents.containsKey(fi))) {
+                candidateMethods.add(new Key(fi,site.name(),site.sam()));
+                for(String bridge:site.bridges())candidateMethods.add(new Key(fi,site.name(),bridge));
+            }
+        }
         for(Key key:candidateMethods) {
             if(mapping.methods.containsKey(key))continue;
             Member result=resolveInheritedMember(mapping,helper,key,true);
@@ -970,8 +1115,7 @@ public final class HelperBytecodeRemapper {
     }
 
     private static void run(Path original,Path output,Path primary,Path overrides,Path report,String modId) throws Exception {
-        Mapping mapping = new Mapping();
-        mapping.load(primary);
+        Mapping mapping = Mapping.shared(primary).copy();
         if(Files.isRegularFile(overrides))mapping.load(overrides);
         int total=0;int changed=0;
         Files.createDirectories(output.toAbsolutePath().getParent());
@@ -993,7 +1137,7 @@ public final class HelperBytecodeRemapper {
         StringBuilder nameSuffix=new StringBuilder();
         for(byte octet:Arrays.copyOf(digest.digest(),8))nameSuffix.append(String.format("%02x",octet&255));
         String template="BmlReflectionBridgeTemplate",generated="BmlReflectionBridge"+nameSuffix;
-        String packageName="dev/bitwigre/bml/bridge/";
+        String packageName="patchbay/loader/bridge/";
         String bridge=packageName+generated;
         Set<String> literals=new TreeSet<>();
         for(ClassFile f:originals)for(int k=1;k<f.pool.size();k++) {
@@ -1024,11 +1168,11 @@ public final class HelperBytecodeRemapper {
                     if(!checked.className().equals(name.substring(0,name.length()-6)))
                         throw new IOException("Helper class path changed: "+name+" -> "+checked.className());
                 }
-                ZipEntry newEntry=new ZipEntry(name);
+                ZipEntry newEntry=fixedEntry(name);
                 out.putNextEntry(newEntry);out.write(data);out.closeEntry();
             }
             if(mapping.bridgeInvocations>0) {
-                String resource="dev/bitwigre/bml/bridge/"+generated+".map.gz";
+                String resource="patchbay/loader/bridge/"+generated+".map.gz";
                 ByteArrayOutputStream buffer=new ByteArrayOutputStream();
                 try(GZIPOutputStream gz=new GZIPOutputStream(buffer);
                     BufferedWriter writer=new BufferedWriter(new OutputStreamWriter(gz,StandardCharsets.UTF_8))) {
@@ -1053,10 +1197,10 @@ public final class HelperBytecodeRemapper {
                     if(stream==null)throw new IOException("Missing BML bridge template in remapper tool");
                     ClassFile generatedClass=new ClassFile(stream.readAllBytes());
                     generatedClass.renameBridgeTemplate(template,generated);
-                    out.putNextEntry(new ZipEntry(bridge+".class"));
+                    out.putNextEntry(fixedEntry(bridge+".class"));
                     out.write(generatedClass.save());out.closeEntry();
                 }
-                out.putNextEntry(new ZipEntry(resource));out.write(buffer.toByteArray());out.closeEntry();
+                out.putNextEntry(fixedEntry(resource));out.write(buffer.toByteArray());out.closeEntry();
                 mapping.bridgeClasses++;
             }
         }
@@ -1069,6 +1213,7 @@ public final class HelperBytecodeRemapper {
             "method_names_translated="+mapping.remappedMethods,
             "helper_override_declarations_translated="+mapping.remappedOverrides,
             "helper_inherited_calls_translated="+mapping.remappedInheritedHelperCalls,
+            "lambda_interface_methods_translated="+mapping.remappedLambdaSites,
             "field_names_translated="+mapping.remappedFields,
             "reflective_name_constants_translated="+mapping.remappedReflectiveNames,
             "reflected_class_name_constants_translated="+mapping.remappedClassNameLiterals,
@@ -1089,6 +1234,13 @@ public final class HelperBytecodeRemapper {
         Files.createDirectories(report.toAbsolutePath().getParent());
         Files.write(report,lines,StandardCharsets.UTF_8);
         for(String line:lines)System.out.println("AUTO_REMAP "+line);
+    }
+    /** A ZIP entry with a fixed time (2026-01-01 00:00, as a DOS time, whatever the time zone), so the same
+     *  content gives the same jar bytes on every run: a translation reused from the loader's helper cache and a fresh one match. */
+    static ZipEntry fixedEntry(String name) {
+        ZipEntry e=new ZipEntry(name);
+        e.setTimeLocal(java.time.LocalDateTime.of(2026,1,1,0,0));
+        return e;
     }
     public static void main(String[] args) throws Exception {
         if(args.length!=5&&args.length!=6)throw new IllegalArgumentException("Usage: HelperBytecodeRemapper input.jar output.jar map.tsv.gz overrides.tsv report.txt [mod-id]");

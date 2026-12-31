@@ -1,4 +1,4 @@
-package dev.bitwigre.loader;
+package patchbay.loader.tools;
 
 import java.io.*;
 import java.nio.file.*;
@@ -12,7 +12,7 @@ import java.util.zip.*;
  * bridge args with their own opcodes; this one loads every arg with ALOAD). Both run at the method's
  * final return only, unless the hook asks for every return ("returns": "all", the *-all commands).
  *
- * Source recovered on 27 Oct 2026 from the accepted bitwig-mod-preparer.jar, of which no source
+ * Source recovered on 27 Oct 2026 from the accepted patchbay-mod-preparer.jar, of which no source
  * survived: decompiled with Vineflower, then rewritten in TypedLocalPatcher's style (its successor,
  * which shares much of this code) until it compiled to the accepted instructions.
  */
@@ -76,7 +76,9 @@ public final class SemanticModPreparer {
     private static String objectReturnInternal(String desc)throws IOException{
         int close=desc.lastIndexOf(')');if(close<0||close+1>=desc.length())throw new IOException("invalid method descriptor: "+desc);
         String ret=desc.substring(close+1);
-        if(ret.length()<3||ret.charAt(0)!='L'||ret.charAt(ret.length()-1)!=';')throw new IOException("WRAP_OBJECT_RETURN requires an object return descriptor, got: "+desc);
+        // An array (double[], String[][]) is an object too: its class constant is the descriptor itself.
+        if(ret.length()>=2&&ret.charAt(0)=='['&&ret.replace("[","").matches("[ZBCSIJFD]|L[^;]+;"))return ret;
+        if(ret.length()<3||ret.charAt(0)!='L'||ret.charAt(ret.length()-1)!=';')throw new IOException("WRAP_OBJECT_RETURN requires an object or array return descriptor, got: "+desc);
         return ret.substring(1,ret.length()-1);
     }
 
@@ -232,6 +234,61 @@ public final class SemanticModPreparer {
         return out.toByteArray();
     }
 
+    /**
+     * Refuses, in words, a hook that loads a local at the final return where Bitwig's frames no longer hold it (an
+     * obfuscator or javac drops a local the method no longer uses from its stack map frames), instead of a class that fails
+     * verification ("Bad local variable type"). The state at the return is the last frame at or before it (none: the
+     * method's initial frame), then any store between that frame and the return, which runs straight on (a branch target
+     * in between would have its own frame). skipThis: "this" is revived by INSERT_BEFORE_FINAL_RETURN, so it isn't checked.
+     */
+    private static void requireHeldAtReturn(byte[] data,int codeStart,int codeEnd,int tailStart,int tailEnd,Cp cp,String method,String desc,
+                                            boolean isStatic,int thisClass,int returnPc,String argsCsv,String what,boolean skipThis)throws IOException{
+        if(argsCsv==null||argsCsv.isBlank())return;
+        List<String> tokens=new ArrayList<>();for(String raw:argsCsv.split(","))tokens.add(raw.trim());
+        byte[] smt=null;int o=tailStart;int exCount=u2(data,o);o+=2+8*exCount;int nac=u2(data,o);o+=2;
+        for(int i=0;i<nac;i++){int nidx=u2(data,o),len=(int)u4(data,o+2);if("StackMapTable".equals(cp.utf8()[nidx]))smt=Arrays.copyOfRange(data,o+6,o+6+len);o+=6+len;}
+        List<VType> initial=initialLocals(method,desc,isStatic,thisClass);List<VType> locals=initial;int from=0;Set<Integer> stored;
+        try{
+            if(smt!=null)for(Frame f:decodeFrames(smt,initial))if(f.pc()<=returnPc){locals=f.locals();from=f.pc();}
+            stored=storedLocals(data,codeStart+from,codeStart+returnPc,codeStart);
+        }catch(IOException unreadable){return;}  // left to deep verification, as before
+        List<Param> ps=params(desc,isStatic);
+        for(String t:tokens){
+            int slot;String label;
+            if(t.equals("this")){if(skipThis||isStatic)continue;slot=0;label="@This";}
+            else if(t.startsWith("arg")){
+                slot=Integer.parseInt(t.substring(3));int index=-1;for(int k=0;k<ps.size();k++)if(ps.get(k).slot()==slot)index=k;
+                label=index<0?"local slot "+slot:"@Arg("+index+")";
+            }else continue;
+            if(stored.contains(slot)||held(locals,slot))continue;
+            String msg="HOOK_REFUSED "+what+" on "+method+desc+" takes "+label+", but Bitwig's method no longer holds it at its final return, "
+                +"so the class would fail verification. Take only @Return"+(what.startsWith("WRAP")?"":" (or no parameters)")
+                +" and note what you need with an ENTRY hook on the same method, or use allReturns = true, which passes the object and parameters the method was called with.";
+            System.out.println(msg);throw new IOException(msg);
+        }
+    }
+    /** Whether the frame's locals hold slot (a long or double takes two slots and one entry). */
+    private static boolean held(List<VType> locals,int slot){
+        int s=0;
+        for(VType t:locals){
+            if(s==slot)return !t.isTop();
+            int tag=t.raw()==null?7:t.raw()[0]&0xff;s+=tag==3||tag==4?2:1;
+            if(s>slot)return false;
+        }
+        return false;
+    }
+    /** The local slots a stretch of bytecode stores to (xSTORE, xSTORE_n, IINC, WIDE). codeStart: where the method's code starts (for switch padding). */
+    private static Set<Integer> storedLocals(byte[] c,int s,int e,int codeStart)throws IOException{
+        Set<Integer> out=new HashSet<>();
+        for(int pc=s;pc<e;pc+=insnLen(c,codeStart,pc,e)){
+            int op=u1(c,pc);
+            if(op>=0x3b&&op<=0x4e)out.add((op-0x3b)%4);
+            else if((op>=0x36&&op<=0x3a)||op==0x84)out.add(u1(c,pc+1));
+            else if(op==0xc4){int w=u1(c,pc+1);if((w>=0x36&&w<=0x3a)||w==0x84)out.add(u2(c,pc+2));}
+        }
+        return out;
+    }
+
     private record Patched(byte[] bytes,int oldCodeLen,int newCodeLen,int oldMaxStack,int newMaxStack){}
     private static Patched patchFinalReturn(byte[] data,String method,String desc,int mref,String argsCsv)throws IOException{
         Cp cp=parseCp(data);int o=cp.end();o+=6;int ic=u2(data,o);o+=2+2*ic;int fc=u2(data,o);o+=2;o=skipMembers(data,o,fc);int mc=u2(data,o);o+=2;int matches=0;byte[]result=null;int oldLen=0,newLen=0,oldMs=0,newMs=0;
@@ -246,6 +303,7 @@ public final class SemanticModPreparer {
                     byte[]newCode=concat(Arrays.copyOfRange(data,cs,ce-1),call,new byte[]{(byte)0xb1});int ms=Math.max(maxStack,argc);
                     boolean loadsThis=argsCsv!=null&&Arrays.stream(argsCsv.split(",")).map(String::trim).anyMatch("this"::equals);int thisClass=u2(data,cp.end()+2);
                     boolean isStatic=(u2(data,methodStart)&0x0008)!=0;
+                    requireHeldAtReturn(data,cs,ce,ce,end,cp,mn,md,isStatic,thisClass,codeLen-1,argsCsv,"BEFORE_RETURN",true);
                     byte[]tail=rewriteFinalReturnCodeTail(data,ce,end,cp,codeLen-1,thisClass,loadsThis,initialLocals(mn,md,isStatic,thisClass),isStatic,loadsThis&&storesLocal0(data,cs,ce),refs);
                     byte[]newInfo=concat(p2(ms),p2(maxLocals),p4(newCode.length),newCode,tail);byte[]newAttr=concat(p2(anIdx),p4(newInfo.length),newInfo);result=concat(Arrays.copyOfRange(data,0,attrStart),newAttr,Arrays.copyOfRange(data,end,data.length));oldLen=codeLen;newLen=newCode.length;oldMs=maxStack;newMs=ms;
                 }
@@ -256,6 +314,29 @@ public final class SemanticModPreparer {
     }
 
     private static int addU2(int v,int delta,String what)throws IOException{int n=v+delta;if(n<0||n>0xffff)throw new IOException(what+" offset overflow: "+v+" + "+delta);return n;}
+    /** As TypedLocalPatcher.shiftUninitialized: every frame's Uninitialized(offset) entries shifted by delta, in place. */
+    private static int shiftVerificationType(byte[] x,int o,int delta)throws IOException{
+        if(o>=x.length)throw new EOFException("truncated verification_type_info");int tag=u1(x,o++);
+        if(tag==7||tag==8){if(o+2>x.length)throw new EOFException("truncated verification_type_info payload");if(tag==8){byte[]v=p2(addU2(u2(x,o),delta,"StackMapTable uninitialized"));x[o]=v[0];x[o+1]=v[1];}o+=2;}
+        else if(tag>8)throw new IOException("invalid verification_type_info tag "+tag);
+        return o;
+    }
+    private static void shiftUninitialized(byte[] x,int delta)throws IOException{
+        if(x.length<2)throw new EOFException("truncated StackMapTable");int count=u2(x,0),o=2;
+        for(int i=0;i<count;i++){
+            if(o>=x.length)throw new EOFException("truncated StackMapTable frame");int ft=u1(x,o++);
+            if(ft<=63){}
+            else if(ft<=127)o=shiftVerificationType(x,o,delta);
+            else if(ft==247){o+=2;o=shiftVerificationType(x,o,delta);}
+            else if(ft>=248&&ft<=251)o+=2;
+            else if(ft>=252&&ft<=254){o+=2;for(int k=0;k<ft-251;k++)o=shiftVerificationType(x,o,delta);}
+            else if(ft==255){
+                if(o+4>x.length)throw new EOFException("truncated full_frame");o+=2;int nl=u2(x,o);o+=2;for(int k=0;k<nl;k++)o=shiftVerificationType(x,o,delta);
+                if(o+2>x.length)throw new EOFException("truncated full_frame");int ns=u2(x,o);o+=2;for(int k=0;k<ns;k++)o=shiftVerificationType(x,o,delta);
+            }else throw new IOException("reserved StackMapTable frame type "+ft);
+        }
+        if(o!=x.length)throw new IOException("StackMapTable has "+(x.length-o)+" trailing bytes");
+    }
     private static byte[] shiftFirstStackMapFrame(byte[] info,int delta)throws IOException{
         if(info.length<2)throw new EOFException("truncated StackMapTable");int count=u2(info,0);if(count==0)return info;if(info.length<3)throw new EOFException("truncated first StackMapTable frame");int ft=u1(info,2);
         ByteArrayOutputStream out=new ByteArrayOutputStream();out.write(info,0,2);
@@ -269,7 +350,7 @@ public final class SemanticModPreparer {
         byte[] x=Arrays.copyOf(info,info.length);
         if("LineNumberTable".equals(name)){if(x.length<2)throw new EOFException();int n=u2(x,0),o=2;for(int i=0;i<n;i++,o+=4){if(o+4>x.length)throw new EOFException();byte[]v=p2(addU2(u2(x,o),delta,name));x[o]=v[0];x[o+1]=v[1];}return x;}
         if("LocalVariableTable".equals(name)||"LocalVariableTypeTable".equals(name)){if(x.length<2)throw new EOFException();int n=u2(x,0),o=2;for(int i=0;i<n;i++,o+=10){if(o+10>x.length)throw new EOFException();byte[]v=p2(addU2(u2(x,o),delta,name));x[o]=v[0];x[o+1]=v[1];}return x;}
-        if("StackMapTable".equals(name))return shiftFirstStackMapFrame(x,delta);
+        if("StackMapTable".equals(name)){shiftUninitialized(x,delta);return shiftFirstStackMapFrame(x,delta);}
         if("RuntimeVisibleTypeAnnotations".equals(name)||"RuntimeInvisibleTypeAnnotations".equals(name))throw new IOException("INSERT_AT_ENTRY does not yet support offset-bearing Code attribute "+name);
         return x;
     }
@@ -305,6 +386,7 @@ public final class SemanticModPreparer {
                 if(Objects.equals(mn,method)&&Objects.equals(md,desc)&&"Code".equals(an)){
                     matches++;int maxStack=u2(data,info),maxLocals=u2(data,info+2),codeLen=(int)u4(data,info+4),cs=info+8,ce=cs+codeLen;
                     if(codeLen<=0||u1(data,ce-1)!=0xb0)throw new IOException("target "+method+desc+" does not end in ARETURN (0xb0)");
+                    requireHeldAtReturn(data,cs,ce,ce,end,cp,mn,md,(u2(data,methodStart)&0x0008)!=0,u2(data,cp.end()+2),codeLen-1,argsCsv,"WRAP_RETURN",false);
                     byte[]newCode=concat(Arrays.copyOfRange(data,cs,ce-1),call,new byte[]{(byte)0xb0});int ms=Math.max(maxStack,1+argc);
                     byte[]newInfo=concat(p2(ms),p2(maxLocals),p4(newCode.length),newCode,Arrays.copyOfRange(data,ce,end));byte[]newAttr=concat(p2(anIdx),p4(al+call.length),newInfo);result=concat(Arrays.copyOfRange(data,0,attrStart),newAttr,Arrays.copyOfRange(data,end,data.length));oldLen=codeLen;newLen=newCode.length;oldMs=maxStack;newMs=ms;
                 }

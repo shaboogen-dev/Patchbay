@@ -2,11 +2,11 @@
   "manifest_version": 2,
   "mod": {
     "id": "panel-management-framework",
-    "name": "Framework: Panels",
+    "name": "Framework: Interface",
     "area": "Framework",
-    "version": "0.3.0-dev.8",
+    "version": "1.0.0",
     "author": "shaboogen",
-    "description": "Lets mods add their own panels to Bitwig's layout, each with a button, a Show action and a scale, and lets mods arrange and scale Bitwig's own panels",
+    "description": "Lets mods add their own panels to Bitwig's layout and arrange and scale Bitwig's own, and lets you, mods and themes put panels and track headers on either side, order the windows' bars, shape Bitwig's frames and knobs and show more pairs in the status bar",
     "documentation": "readme"
   },
   "built_against": {
@@ -16,7 +16,7 @@
   },
   "requires": [
     { "id": "action-menu-composition-framework", "min_version": "0.8.0-dev.1" },
-    { "id": "preferences-composition-framework", "min_version": "1.0.0" }
+    { "id": "preferences-composition-framework", "min_version": "1.3.0-dev.5" }
   ],
   "resources": {
     "readme": {

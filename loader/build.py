@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Build the BML loader core release from loader/src.
+"""Build the Patchbay loader core release from loader/src.
 
-  python loader/build.py            -> loader/releases/BML-<version>-core.zip
+  python loader/build.py            -> loader/releases/Patchbay-<version>-core.zip
   python loader/build.py --replace  rebuild an existing version
   python loader/build.py --mac-dylib PATH   take the Mac-built agent from PATH (default: MAC_INPUT)
   python loader/build.py --no-mac   a development build without the macOS agent, not a release:
-                                    loader/releases/BML-<version>-core-no-mac.zip
-  python loader/build.py --mac-kit DIR      -> DIR/bml-mac-agent-kit/ and DIR/bml-mac-agent-kit.zip,
+                                    loader/releases/Patchbay-<version>-core-no-mac.zip
+  python loader/build.py --mac-kit DIR      -> DIR/patchbay-mac-agent-kit/ and DIR/patchbay-mac-agent-kit.zip,
                                     what a Mac needs to build the agent (nothing else is built)
 
 The version comes from LOADER_VERSION in JavaPreparer.java. The control app (the Patchbay window
 and the preparer) is compiled with JDK 25 (--release 21), the same toolchain as every accepted
 loader, and jar entries get a fixed timestamp so the same source always produces the same jar. A
 file that needs a later Java is listed in APP_RELEASE_OVERRIDES and compiled on its own at that
-release (DarkTitleBar.java: the Foreign Function API, final in 22); the rest of the app never names
+release (DarkTitleBar.java and WindowsFileDialog.java: the Foreign Function API, final in 22); the rest of the app never names
 it, so the jar still runs on Java 21. Files under src/loader/app/resources are copied into the jar
 (the bundled fonts, OFL, when present). The jar may use only modules Bitwig's own Java runtime has
 (BITWIG_RUNTIME_MODULES): jdeps checks it and the build refuses otherwise, since the window runs
@@ -28,7 +28,7 @@ which removes the source root from the paths the compiler records (MSVC derives 
 from the source file's full path). The PE timestamps are set to FIXED_EPOCH. So the same source
 gives the same DLL, from whichever folder it is built.
 
-The same tracer source is compiled for Linux x86-64 as bitwig-jvmti-tracer.so, beside the DLL in
+The same tracer source is compiled for Linux x86-64 as patchbay-agent.so, beside the DLL in
 loader/jvmti/bin, so one release carries both. It is built with g++ inside WSL (distribution
 WSL_DISTRO, GCC 13 from Ubuntu 24.04 build-essential, standard 11; the exact version is pinned in
 GXX_VERSION and recorded in RELEASE-MANIFEST.json). The JNI headers are the pinned JDK's (the same
@@ -38,15 +38,15 @@ debug information, symbols stripped, build paths mapped away (-ffile-prefix-map)
 libstdc++ and libgcc are linked in statically and kept private (like the DLL's /MT), so the
 agent does not depend on, or interfere with, the C++ runtime of the system or of Bitwig.
 
-The macOS agent, bitwig-jvmti-tracer.dylib (universal arm64 + x86_64), can only be built on a Mac
+The macOS agent, patchbay-agent.dylib (universal arm64 + x86_64), can only be built on a Mac
 (Apple's SDK), and build outputs never go into git (standard 12). So it is built on a Mac from
 src/loader/jvmti with build-agent-mac.sh (the pinned Xcode command-line tools, standard 11; the
 kit from --mac-kit carries the source, the build script and the pinned JDK's headers), and
-src/loader/jvmti/bitwig-jvmti-tracer.dylib.sha256 records that build: the toolchain, the
+src/loader/jvmti/patchbay-agent.dylib.sha256 records that build: the toolchain, the
 SHA-256 of each input and of the dylib. This build takes the Mac-built file from MAC_INPUT (ignored
 by git) or --mac-dylib, and only when the recorded inputs are still the source's and the file's
 SHA-256 is the recorded one; it places it beside the DLL. Without it, it refuses to build a
-release; --no-mac builds one without macOS support under another name (and without BML.command,
+release; --no-mac builds one without macOS support under another name (and without Patchbay.command,
 the launcher a Mac user double-clicks in Finder).
 """
 from __future__ import annotations
@@ -61,16 +61,17 @@ JDK_HOME = JDK.parent
 FIXED_DATE = "2026-01-01T00:00:00Z"
 FIXED_EPOCH = 1767225600  # the same instant, for PE headers
 WSL_DISTRO = "Ubuntu-24.04"
-GXX_VERSION = "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"  # standard 11: pinned toolchain
+GXX_VERSION = "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0"  # standard 11: pinned toolchain
 MAC_DIR = SRC / "loader/jvmti"
-MAC_RECORD = MAC_DIR / "bitwig-jvmti-tracer.dylib.sha256"
-MAC_INPUT = HERE / "mac-input" / "bitwig-jvmti-tracer.dylib"  # where the Mac-built agent is put (ignored by git)
-MAC_COMMAND = "BML.command"  # macOS: double-clicked in Finder, runs bml-ui.sh; in releases with the macOS agent only
+MAC_RECORD = MAC_DIR / "patchbay-agent.dylib.sha256"
+MAC_INPUT = HERE / "mac-input" / "patchbay-agent.dylib"  # where the Mac-built agent is put (ignored by git)
+# macOS: double-clicked in Finder, it runs patchbay.sh; in releases with the macOS agent only
+MAC_COMMANDS = ("Patchbay.command",)
 EXECUTABLE = (".sh", ".command")  # mode 0755 in the ZIP; LF line endings required
 # The Mac build's inputs (record key -> file): the agent source and build script from loader/src,
 # the pinned JDK's JNI headers (the same on every platform), as build-agent-mac.sh lays them out.
 MAC_INPUTS = {
-    "src/bitwig_jvmti_tracer.cpp": MAC_DIR / "src/bitwig_jvmti_tracer.cpp",
+    "src/patchbay_agent.cpp": MAC_DIR / "src/patchbay_agent.cpp",
     "include/darwin/jni_md.h": MAC_DIR / "include/darwin/jni_md.h",
     "build-agent-mac.sh": MAC_DIR / "build-agent-mac.sh",
     "jdk-include/jni.h": JDK_HOME / "include/jni.h",
@@ -79,11 +80,17 @@ MAC_INPUTS = {
 
 
 # App sources compiled at another release than 21 (path under src/loader/app/src -> release).
-APP_RELEASE_OVERRIDES = {"dev/bitwigre/bml/DarkTitleBar.java": "22"}
+APP_RELEASE_OVERRIDES = {"patchbay/loader/DarkTitleBar.java": "22", "patchbay/loader/WindowsFileDialog.java": "22"}
 # The modules of the Java runtime every Bitwig 6.0-6.1.4 ships (its release file, on all three platforms).
 BITWIG_RUNTIME_MODULES = set("""java.base java.compiler java.datatransfer java.xml java.prefs java.desktop java.logging
 java.management java.security.sasl java.naming java.scripting java.security.jgss java.transaction.xa java.sql
 jdk.charsets jdk.crypto.ec jdk.httpserver jdk.jdwp.agent jdk.localedata jdk.unsupported jdk.xml.dom""".split())
+# The modules every Bitwig's own Java runtime has, 6.2's included: Bitwig 6.2 ships Java 27 without
+# java.desktop, java.prefs and java.datatransfer. What runs inside Bitwig, or on its Java, may use only these:
+# patchbay-api.jar (in every mod's classpath) and the deep verifier (run on the Bitwig being prepared for).
+# The window never runs on a runtime without java.desktop (find-java.cmd, platform.sh).
+IN_BITWIG_MODULES = BITWIG_RUNTIME_MODULES - {"java.desktop", "java.prefs", "java.datatransfer"}
+IN_BITWIG_JARS = ("patchbay-deep-verifier.jar",)
 # The bundled fonts (SIL Open Font License); the window falls back to the platform's fonts without them.
 FONTS = ["Outfit-Regular.ttf", "Outfit-SemiBold.ttf", "JetBrainsMono-Regular.ttf"]
 
@@ -105,18 +112,22 @@ def build_app(tmp: Path, classes: Path) -> list[str]:
             if f.is_file():
                 (classes / f.relative_to(resources)).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(f, classes / f.relative_to(resources))
-    font_dir = classes / "dev/bitwigre/bml/fonts"
+    # The frameworks that ship with this Patchbay (BML/frameworks): Get Mods never installs them from a source.
+    shipped = sorted(json.loads((d / "mod.json").read_text(encoding="utf-8"))["mod"]["id"]
+                     for d in (HERE.parent / "frameworks").iterdir() if (d / "mod.json").is_file())
+    (classes / "patchbay/loader/shipped-frameworks.txt").write_text("".join(i + "\n" for i in shipped), encoding="utf-8", newline="\n")
+    font_dir = classes / "patchbay/loader/fonts"
     return [f for f in FONTS if not (font_dir / f).is_file()]
 
 
-def check_modules(jar: Path) -> str:
-    """The modules the jar needs (jdeps); refuses any Bitwig's runtime doesn't have."""
+def check_modules(jar: Path, allowed: set[str] = BITWIG_RUNTIME_MODULES) -> str:
+    """The modules the jar needs (jdeps); refuses any outside allowed (Bitwig's runtime)."""
     r = subprocess.run([str(JDK / "jdeps"), "--print-module-deps", "--ignore-missing-deps", "--multi-release", "25", str(jar)],
                        capture_output=True, text=True)
     if r.returncode:
         raise SystemExit("jdeps failed:\n" + r.stdout + r.stderr)
     needed = set(r.stdout.strip().split(","))
-    outside = sorted(needed - BITWIG_RUNTIME_MODULES)
+    outside = sorted(needed - allowed)
     if outside:
         raise SystemExit(f"{jar.name} needs {', '.join(outside)}, which Bitwig's Java runtime doesn't have")
     return ",".join(sorted(needed))
@@ -127,20 +138,20 @@ def sha(p: Path) -> str:
 
 
 def version() -> str:
-    text = (SRC / "loader/app/src/dev/bitwigre/bml/JavaPreparer.java").read_text("utf8")
+    text = (SRC / "loader/app/src/patchbay/loader/JavaPreparer.java").read_text("utf8")
     return re.search(r'LOADER_VERSION\s*=\s*"([^"]+)"', text).group(1)
 
 
 # jar name -> (main class, sources under src/loader/tools/src)
 TOOLS = {
-    "bitwig-access-widener.jar": ("dev.bitwigre.loader.AccessWidener", ["AccessWidener.java"]),
-    "bitwig-add-method-patcher.jar": ("dev.bitwigre.loader.AddMethodPatcher", ["AddMethodPatcher.java"]),
-    "bitwig-deep-verifier.jar": ("dev.bitwigre.loader.DeepClassVerifier", ["DeepClassVerifier.java"]),
-    "bitwig-field-adder.jar": ("dev.bitwigre.loader.FieldAdder", ["FieldAdder.java"]),
-    "bitwig-helper-remapper.jar": ("HelperBytecodeRemapper", ["HelperBytecodeRemapper.java", "dev/bitwigre/bml/bridge/BmlReflectionBridgeTemplate.java"]),
-    "bitwig-invoke-replacer.jar": ("InvokeReplacer", ["InvokeReplacer.java"]),
-    "bitwig-mod-preparer.jar": ("dev.bitwigre.loader.SemanticModPreparer", ["SemanticModPreparer.java"]),
-    "bitwig-typed-local-patcher.jar": ("dev.bitwigre.loader.TypedLocalPatcher", ["TypedLocalPatcher.java"]),
+    "patchbay-access-widener.jar": ("patchbay.loader.tools.AccessWidener", ["AccessWidener.java"]),
+    "patchbay-add-method-patcher.jar": ("patchbay.loader.tools.AddMethodPatcher", ["AddMethodPatcher.java"]),
+    "patchbay-deep-verifier.jar": ("patchbay.loader.tools.DeepClassVerifier", ["DeepClassVerifier.java"]),
+    "patchbay-field-adder.jar": ("patchbay.loader.tools.FieldAdder", ["FieldAdder.java"]),
+    "patchbay-helper-remapper.jar": ("HelperBytecodeRemapper", ["HelperBytecodeRemapper.java", "patchbay/loader/bridge/BmlReflectionBridgeTemplate.java"]),
+    "patchbay-invoke-replacer.jar": ("InvokeReplacer", ["InvokeReplacer.java"]),
+    "patchbay-mod-preparer.jar": ("patchbay.loader.tools.SemanticModPreparer", ["SemanticModPreparer.java"]),
+    "patchbay-typed-local-patcher.jar": ("patchbay.loader.tools.TypedLocalPatcher", ["TypedLocalPatcher.java"]),
 }
 
 
@@ -154,18 +165,23 @@ def build_tools(tmp: Path, tools_dir: Path) -> dict[str, str]:
         out = tools_dir / jar
         subprocess.run([str(JDK / "jar"), "--create", "--file", str(out), f"--date={FIXED_DATE}", "--main-class", main,
                         "-C", str(classes), "."], check=True)
+        if jar in IN_BITWIG_JARS:
+            check_modules(out, IN_BITWIG_MODULES)
         hashes[jar] = sha(out)
     return hashes
 
 
 def build_api(tmp: Path, out: Path) -> str:
-    """bml-api.jar (annotations + the Bml runtime class), the jar modkit/build.py builds too: same
-    flags (--release 17), same fixed date. The loader copies its classes into the prepared helper.jar."""
+    """patchbay-api.jar (annotations + the Bml runtime class), the jar modkit/build.py builds too: same
+    flags (--release 17), same fixed date. The loader copies its classes into the prepared helper.jar.
+    bml-api.jar beside it is the same jar under its name before 1.0."""
     classes = tmp / "api"; classes.mkdir()
     sources = sorted(str(p) for p in (SRC / "loader/api/src").rglob("*.java"))
     subprocess.run([str(JDK / "javac"), "--release", "17", "-nowarn", "-encoding", "UTF-8", "-d", str(classes)] + sources, check=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([str(JDK / "jar"), "--create", "--file", str(out), f"--date={FIXED_DATE}", "-C", str(classes), "."], check=True)
+    check_modules(out, IN_BITWIG_MODULES)  # it runs inside Bitwig, 6.2's Java included
+    shutil.copyfile(out, out.with_name("bml-api.jar"))
     return sha(out)
 
 
@@ -173,7 +189,7 @@ def build_dll(tmp: Path, out: Path) -> None:
     """Original build-native.cmd MSVC flags plus /d1trimfile (source root); timestamps fixed afterwards."""
     work = tmp / "native"; work.mkdir()
     out.parent.mkdir(parents=True, exist_ok=True)
-    src = SRC / "loader/jvmti/src/bitwig_jvmti_tracer.cpp"
+    src = SRC / "loader/jvmti/src/patchbay_agent.cpp"
     script = work / "build.cmd"
     script.write_text("@echo off\r\n"
         f'call "{VCVARS}" >nul\r\n'
@@ -248,10 +264,10 @@ def build_so(tmp: Path, out: Path) -> None:
     flags = ["-std=c++17", "-O2", "-fPIC", "-shared", "-fvisibility=hidden",
              "-static-libstdc++", "-static-libgcc", "-Wl,--exclude-libs,ALL", f"-Wl,--version-script={wsl_path(exports)}",
              "-Wl,--build-id=sha1", "-s",
-             "-frandom-seed=bitwig_jvmti_tracer",
+             "-frandom-seed=patchbay_agent",
              f"-ffile-prefix-map={src_root}/=", f"-ffile-prefix-map={jdk_include}/=jdk/include/"]
     cmd = (["g++"] + flags + [f"-I{jdk_include}", f"-I{src_root}/loader/jvmti/include/linux",
-            "-o", w_out, f"{src_root}/loader/jvmti/src/bitwig_jvmti_tracer.cpp"])
+            "-o", w_out, f"{src_root}/loader/jvmti/src/patchbay_agent.cpp"])
     script = work / "build.sh"
     script.write_bytes(("set -eu\ncd /\n" + " ".join(q(c) for c in cmd) + "\n").encode("ascii"))
     r = wsl("sh", wsl_path(script))
@@ -260,7 +276,7 @@ def build_so(tmp: Path, out: Path) -> None:
 
 
 def mac_record() -> dict[str, str]:
-    """bitwig-jvmti-tracer.dylib.sha256 as key -> value (lines key=value; # comments)."""
+    """patchbay-agent.dylib.sha256 as key -> value (lines key=value; # comments)."""
     out = {}
     for line in MAC_RECORD.read_text("utf8").splitlines():
         if line.strip() and not line.startswith("#"):
@@ -283,10 +299,10 @@ def check_mac_dylib(path: Path) -> str:
     if stale:
         raise SystemExit(f"{MAC_RECORD.relative_to(HERE)} describes other inputs than the source ({', '.join(stale)} changed): "
                          "rebuild the agent on a Mac (python loader/build.py --mac-kit DIR), update the record "
-                         "from its BML_MAC_AGENT line, or build with --no-mac")
+                         "from its PATCHBAY_MAC_AGENT line, or build with --no-mac")
     if not path.is_file():
         raise SystemExit(f"The macOS agent is missing: {path}\nBuild it on a Mac (python loader/build.py --mac-kit DIR) and put "
-                         f"bitwig-jvmti-tracer.dylib there, pass --mac-dylib PATH, or build with --no-mac (not a release).")
+                         f"patchbay-agent.dylib there, pass --mac-dylib PATH, or build with --no-mac (not a release).")
     got = sha(path)
     if got != rec.get("dylib"):
         raise SystemExit(f"{path} has SHA-256 {got}, not the recorded {rec.get('dylib')}: not the agent built from this source")
@@ -294,24 +310,24 @@ def check_mac_dylib(path: Path) -> str:
             f"target macOS {rec['target']}, on a Mac (build-agent-mac.sh)")
 
 
-MAC_KIT_README = """BML agent for macOS: how to build it on the Mac
-===============================================
+MAC_KIT_README = """Patchbay agent for macOS: how to build it on the Mac
+====================================================
 
-1. Put bml-mac-agent-kit.zip in your Downloads folder and double-click it there.
-   A folder named bml-mac-agent-kit appears next to it.
+1. Put patchbay-mac-agent-kit.zip in your Downloads folder and double-click it there.
+   A folder named patchbay-mac-agent-kit appears next to it.
 2. Open Terminal (Cmd+Space, type Terminal, press Return).
 3. Copy this line, paste it into Terminal and press Return:
 
-   sh ~/Downloads/bml-mac-agent-kit/build-agent-mac.sh
+   sh ~/Downloads/patchbay-mac-agent-kit/build-agent-mac.sh
 
    If it says the Xcode command-line tools are missing, run  xcode-select --install ,
    click Install, wait until it has finished, then paste the line again.
-4. The last line starts with BML_MAC_AGENT. The agent is
-   ~/Downloads/bml-mac-agent-kit/out/bitwig-jvmti-tracer.dylib
+4. The last line starts with PATCHBAY_MAC_AGENT. The agent is
+   ~/Downloads/patchbay-mac-agent-kit/out/patchbay-agent.dylib
 
-The kit holds BML's agent source (src/), the macOS JNI header (include/darwin/), the pinned
+The kit holds Patchbay's agent source (src/), the macOS JNI header (include/darwin/), the pinned
 JDK's jni.h and jvmti.h (jdk-include/), the build script and the record of the expected result
-(bitwig-jvmti-tracer.dylib.sha256). SHA256SUMS lists every file. Nothing outside this folder is
+(patchbay-agent.dylib.sha256). SHA256SUMS lists every file. Nothing outside this folder is
 changed.
 """
 
@@ -320,10 +336,10 @@ def make_mac_kit(out_dir: Path) -> int:
     """What a Mac needs to build the agent: build-agent-mac.sh, the record, the agent source and
     headers, laid out as build-agent-mac.sh expects; and a ZIP of it (sorted entries, fixed times,
     .sh executable, so the same inputs give the same ZIP)."""
-    root = out_dir.resolve() / "bml-mac-agent-kit"
+    root = out_dir.resolve() / "patchbay-mac-agent-kit"
     if root.exists():
         shutil.rmtree(root)
-    files = {"build-agent-mac.sh": MAC_DIR / "build-agent-mac.sh", "bitwig-jvmti-tracer.dylib.sha256": MAC_RECORD}
+    files = {"build-agent-mac.sh": MAC_DIR / "build-agent-mac.sh", "patchbay-agent.dylib.sha256": MAC_RECORD}
     files.update(MAC_INPUTS)
     for rel, src in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -331,10 +347,10 @@ def make_mac_kit(out_dir: Path) -> int:
     (root / "HOW-TO-BUILD.txt").write_bytes(MAC_KIT_README.encode("ascii"))
     listed = sorted(p for p in root.rglob("*") if p.is_file())
     (root / "SHA256SUMS").write_bytes("".join(f"{sha(p)}  {p.relative_to(root).as_posix()}\n" for p in listed).encode("ascii"))
-    zpath = out_dir.resolve() / "bml-mac-agent-kit.zip"
+    zpath = out_dir.resolve() / "patchbay-mac-agent-kit.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(p for p in root.rglob("*") if p.is_file()):
-            info = zipfile.ZipInfo(f"bml-mac-agent-kit/{f.relative_to(root).as_posix()}", (2026, 1, 1, 0, 0, 0))
+            info = zipfile.ZipInfo(f"patchbay-mac-agent-kit/{f.relative_to(root).as_posix()}", (2026, 1, 1, 0, 0, 0))
             info.compress_type, info.create_system = zipfile.ZIP_DEFLATED, 3
             info.external_attr = (0o100755 if f.suffix == ".sh" else 0o100644) << 16
             z.writestr(info, f.read_bytes())
@@ -354,7 +370,7 @@ def main() -> int:
     if a.mac_kit:
         return make_mac_kit(a.mac_kit)
     ver = version()
-    name = f"BML-{ver}-core"
+    name = f"Patchbay-{ver}-core"
     out = HERE / "releases" / (f"{name}-no-mac.zip" if a.no_mac else f"{name}.zip")
     if out.exists() and not a.replace:
         raise SystemExit(f"{out.name} exists; pass --replace to rebuild it")
@@ -371,28 +387,28 @@ def main() -> int:
         classes = tmp / "classes"; classes.mkdir()
         missing_fonts = build_app(tmp, classes)
         if missing_fonts:
-            print("WARNING: bundled fonts not in src/loader/app/resources/dev/bitwigre/bml/fonts: " + ", ".join(missing_fonts)
+            print("WARNING: bundled fonts not in src/loader/app/resources/patchbay/loader/fonts: " + ", ".join(missing_fonts)
                   + "; the window uses the platform's fonts")
-        (tmp / "manifest.mf").write_text("Main-Class: dev.bitwigre.bml.BmlControlApp\n")
+        (tmp / "manifest.mf").write_text("Main-Class: patchbay.loader.BmlControlApp\n")
         stage = tmp / name
         # generated files that may exist in a working tree are never copied: they are built below
-        # (and BML.command, the macOS double-click launcher, only ships with the macOS agent)
+        # (and Patchbay.command, the macOS double-click launcher, only ships with the macOS agent)
         shutil.copytree(SRC, stage, ignore=shutil.ignore_patterns("*.jar", "*.class", "*.so", "*.dylib", "jdk-include",
                                                                   "build-invoke", "build-helper-remap", "__pycache__",
-                                                                  *([MAC_COMMAND] if a.no_mac else [])))
+                                                                  *(MAC_COMMANDS if a.no_mac else ())))
         tool_hashes = build_tools(tmp, stage / "loader/tools")
-        jar = stage / "loader/app/bml-control.jar"
+        jar = stage / "loader/app/patchbay.jar"
         subprocess.run([str(JDK / "jar"), "--create", "--file", str(jar), f"--date={FIXED_DATE}",
                         "--manifest", str(tmp / "manifest.mf"), "-C", str(classes), "."], check=True)
         modules = check_modules(jar)
-        dll = stage / "loader/jvmti/bin/bitwig-jvmti-tracer.dll"
+        dll = stage / "loader/jvmti/bin/patchbay-agent.dll"
         build_dll(tmp, dll)
         so = dll.with_suffix(".so")
         build_so(tmp, so)  # after build_dll, which clears everything else from bin/
         dylib = dll.with_suffix(".dylib")
         if mac_tools:
             shutil.copyfile(a.mac_dylib, dylib)
-        api_sha = build_api(tmp, stage / "loader/api/bml-api.jar")
+        api_sha = build_api(tmp, stage / "loader/api/patchbay-api.jar")
         (stage / "RELEASE-MANIFEST.json").write_text(json.dumps({
             "name": name, "loader_version": ver,
             "control_jar_sha256": sha(jar), "jvmti_dll_sha256": sha(dll), "jvmti_so_sha256": sha(so),

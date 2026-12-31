@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A mod's settings, from {@link Bml.Mod#settings()}: named string values kept in the file
- * {@code settings.properties} of the mod's data folder ({@code mods/<mod-id>/} in BML's settings
+ * {@code settings.properties} of the mod's data folder ({@code mods/<mod-id>/} in Patchbay's settings
  * folder), one {@code key=value} per line, in key order, in UTF-8.
  *
  * <p>Reading is a lookup in memory, so any thread may read at any time. A change is in memory at
@@ -133,10 +133,10 @@ public final class Settings {
     }
 
     private static void startWriter() {
-        Thread writer = new Thread(Settings::writeChanges, "BML settings");
+        Thread writer = new Thread(Settings::writeChanges, "Patchbay settings");
         writer.setDaemon(true);
         writer.start();
-        Thread atQuit = new Thread(() -> ALL.values().forEach(Settings::flush), "BML settings at quit");
+        Thread atQuit = new Thread(() -> ALL.values().forEach(Settings::flush), "Patchbay settings at quit");
         try {
             Runtime.getRuntime().addShutdownHook(atQuit);
         } catch (IllegalStateException alreadyQuitting) {
@@ -160,7 +160,7 @@ public final class Settings {
             } catch (InterruptedException stop) {
                 return;
             } catch (Throwable t) {
-                System.err.println("BML settings: " + t); // the writer goes on: the next change may work
+                System.err.println("Patchbay settings: " + t); // the writer goes on: the next change may work
             }
         }
     }
@@ -189,9 +189,7 @@ public final class Settings {
             mod.log("no settings file in this session (" + t + "): settings last until Bitwig quits");
             return loaded;
         }
-        if (!Files.exists(path)) {
-            loaded.putAll(LegacyValues.read(mod));
-        } else {
+        if (Files.exists(path)) {
             try {
                 loaded.putAll(read(path));
                 file = path;
@@ -275,7 +273,7 @@ public final class Settings {
     }
 
     private String format(Map<String, String> sorted) {
-        StringBuilder out = new StringBuilder("# Settings of ").append(mod.id()).append(", kept by BML. Change this file only while Bitwig is closed.\n");
+        StringBuilder out = new StringBuilder("# Settings of ").append(mod.id()).append(", kept by Patchbay. Change this file only while Bitwig is closed.\n");
         for (Map.Entry<String, String> e : sorted.entrySet()) {
             escape(out, e.getKey(), true);
             out.append('=');

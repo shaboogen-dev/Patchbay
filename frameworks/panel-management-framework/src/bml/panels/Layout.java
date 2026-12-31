@@ -31,7 +31,7 @@ public interface Layout {
      * alone (again: hides it), Cmd/Ctrl-click adds or removes it, right-click its scale. Each
      * column keeps its own width (no Equalise). All may be hidden. The splitter's
      * own saved width becomes the first column's. A panel is in one stack at most. If a policy's
-     * arrange moves the first column to the splitter's other side (Panel: Choose Sides), the
+     * arrange moves the first column to the splitter's other side (the framework's sides policy), the
      * framework moves the other columns with it, so they stay beside it.
      */
     void sideColumns(Object splitter, Object replaced, String... bitwigViewIds);

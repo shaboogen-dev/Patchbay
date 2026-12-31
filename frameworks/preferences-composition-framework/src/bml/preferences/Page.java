@@ -21,10 +21,16 @@ public final class Page {
         this.id = id;
     }
 
-    /** The page with this ID: one of Bitwig's (the constants above) or one a mod declares. */
+    /** The ID of the page every mod shares for its options ({@link Preferences#patchbayPage}). */
+    static final String PATCHBAY_ID = "mods";
+
+    /**
+     * The page with this ID: one of Bitwig's (the constants above) or one a mod declares. {@code mods} and
+     * {@code patchbay} are both the Patchbay page ({@link Preferences#patchbayPage}).
+     */
     public static Page of(String pageId) {
         if (pageId == null || pageId.isBlank()) throw new IllegalArgumentException("no page ID");
-        return new Page(pageId);
+        return new Page("patchbay".equalsIgnoreCase(pageId) ? PATCHBAY_ID : pageId);
     }
 
     public String id() {

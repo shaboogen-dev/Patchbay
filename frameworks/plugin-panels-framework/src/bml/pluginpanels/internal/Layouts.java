@@ -11,14 +11,15 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Panel files: the panels chosen in Patchbay ({@link Components#panels()}), read again when a file's
- * size or time changes, so an edited file applies the next time Bitwig builds the plug-in's page
- * (reload the plug-in). A file holds one layout object, or {@code {"layouts": [...]}}, and may name
- * the panel ({@code "name"}, for Patchbay's list). A file that can't be read is skipped and logged;
- * the others still work. The format is described in the framework's README.
+ * Shell files: the shells in the shell folders ({@link Components#panels()}) and the user's choice per
+ * plug-in ({@link #used}), read again
+ * when a file's size or time changes, so an edited file applies the next time Bitwig builds the
+ * plug-in's page, or at once after a change made in Bitwig ({@link Panels#refreshOpen()}). A file holds one layout object, or {@code {"layouts": [...]}},
+ * and may name the shell ({@code "name"}, shown on the Shells page). A file that can't be read is
+ * skipped and logged; the others still work. The format is described in the framework's README.
  */
 final class Layouts {
-    static final String[] KINDS = { "knob", "dropdown", "toggle", "value", "slider", "meter", "text", "row", "envelope", "spacer" };
+    static final String[] KINDS = { "knob", "dropdown", "options", "toggle", "value", "number", "slider", "meter", "text", "row", "envelope", "spacer", "canvas", "box", "line", "page", "button", "view" };
     static final List<String> KNOB_SIZES = List.of("tiny", "small", "normal", "large", "huge");
 
     /**
@@ -50,15 +51,45 @@ final class Layouts {
      */
     /**
      * How a value is shown (display only: the plug-in keeps its own values). Kind "" is the plug-in's
-     * own text; "percent"; "range" (the normalised value mapped to lo..hi, with decimals and a unit);
-     * "map" (the text of the nearest listed value).
+     * own text; "percent"; "range" (the normalised value mapped to lo..hi, along {@code scale} when it has a
+     * curve or points, else linearly, with decimals and a unit); "map" (the text of the nearest listed value).
+     * {@code prefix} and {@code suffix} go around the plug-in's own text ({@code {"text": "plugin", ...}}).
      */
-    record Format(String kind, double lo, double hi, int decimals, String unit, List<Choice> map) {
+    record Format(String kind, double lo, double hi, int decimals, String unit, List<Choice> map, String prefix, String suffix, ValueMap scale) {
         static final Format PLUGIN = new Format("", 0, 1, 0, "", List.of());
+
+        Format(String kind, double lo, double hi, int decimals, String unit, List<Choice> map) {
+            this(kind, lo, hi, decimals, unit, map, "", "", null);
+        }
+
+        /** Whether anything is shown other than the plug-in's own text as it is. */
+        boolean changesText() {
+            return !kind.isEmpty() || !prefix.isEmpty() || !suffix.isEmpty();
+        }
+
+        /** {@code text} with the prefix and suffix. */
+        String around(String text) {
+            return prefix.isEmpty() && suffix.isEmpty() ? text : prefix + text + suffix;
+        }
     }
 
     /** A named value (normalised 0..1): a preset in a dropdown, or an entry of a value map. */
     record Choice(String name, double value) {
+    }
+
+    /**
+     * One of a control's {@code alternatives}: while the parameter {@code param} is one of {@code values} (its
+     * options by name; null: by {@code lo}..{@code hi}, normalised, both included), the control is bound to
+     * {@code bind} instead of its own parameter. While it is, {@code mapping} (a value mapping, or null),
+     * {@code typing} ("" for the default: "mapping" with a mapping, else "plugin") and {@code choices} (typed names on a
+     * knob, presets on a dropdown) take the place of the control's own.
+     */
+    record Alternative(String param, List<String> values, double lo, double hi, String bind,
+                       ValueMap mapping, String typing, List<Choice> choices) {
+        /** The typing while this alternative is active. */
+        String typingOrDefault() {
+            return !typing.isEmpty() ? typing : mapping != null ? "mapping" : "plugin";
+        }
     }
 
     /**
@@ -68,12 +99,84 @@ final class Layouts {
     /**
      * {@code values}: the control's value mapping, or null ({@link ValueMap}). {@code refresh} ("settle",
      * "none") and {@code typing} ("mapping", "plugin", "normalised"): the control's own, or "" for the
-     * layout's.
+     * layout's. {@code press}: a parameter button's ("flip", "momentary"), else "". {@code snap}: what a knob lands on
+     * when dragged ({@code snap}, {@link Snap}), or null. {@code field}: a number field's look ({@link Field}), else null.
      */
     record Item(String kind, String ref, String label, boolean hideLabel, String icon, long iconSize, String style,
                 String size, long knobPx, String knobStyle, Text labelText, Text valueText, Format format,
                 List<Choice> choices, ValueMap values, String refresh, String typing, long width, long height,
-                String background, Place place, List<Item> children, Envelope envelope) {
+                String background, Place place, List<Item> children, Envelope envelope, At at, Shape shape,
+                List<Alternative> alternatives, String press, Snap snap, Field field, Map<String, ViewRole> roles) {
+        /** This item, standing on a canvas. */
+        Item at(long x, long y) {
+            return new Item(kind, ref, label, hideLabel, icon, iconSize, style, size, knobPx, knobStyle, labelText, valueText, format,
+                    choices, values, refresh, typing, width, height, background, place, children, envelope, new At(x, y), shape, alternatives, press, snap, field, roles);
+        }
+
+        /** How a message names it: its kind and reference. */
+        String what() {
+            return ref.isEmpty() ? kind : kind + " '" + ref + "'";
+        }
+    }
+
+    /**
+     * A number field's look, as Bitwig's value fields have it: {@code look} "white" (the default), "normal" or
+     * "display" (inside a display); {@code bar} the value bar (default on); {@code align} where the text stands
+     * ({@code text_align}: 0 left, 0.5 centre, 1 right, the default); {@code edge} the edge the bar runs along
+     * ({@code bar_edge}: "bottom", the default, or "top", painted lying down; "left", Bitwig's own upright strip);
+     * {@code vertical} on a slider: an upright fader; on an option list: its buttons stacked (the default; "horizontal":
+     * side by side). The item's own {@code align} keeps its meaning: where the field stands in its column.
+     */
+    record Field(String look, boolean bar, float align, boolean vertical, String edge) {
+        static final List<String> EDGES = List.of("bottom", "top", "left");
+        static final List<String> LOOKS = List.of("white", "normal", "display");
+        static final List<String> ALIGNS = List.of("left", "center", "right");
+    }
+
+    /**
+     * A number field's {@code look}, {@code bar} and {@code text_align}; a slider's {@code direction} ("horizontal",
+     * the default: Bitwig's parameter row; "vertical": an upright fader); an option list's {@code direction}
+     * ("vertical", the default: its buttons stacked; "horizontal": side by side). Other kinds take none of them.
+     */
+    private static Field field(Map<String, Object> o, String kind, String where) {
+        if (o.containsKey("direction") && !kind.equals("slider") && !kind.equals("options"))
+            throw new IllegalArgumentException(where + ": direction is for a slider or an option list");
+        if (kind.equals("options")) {
+            for (String k : List.of("look", "bar", "bar_edge", "text_align"))
+                if (o.containsKey(k)) throw new IllegalArgumentException(where + ": " + k + " is for a number");
+            String direction = choice(o.get("direction"), where + ".direction", List.of("horizontal", "vertical"));
+            return new Field("", false, 0, !direction.equals("horizontal"), "");
+        }
+        if (kind.equals("slider")) {
+            for (String k : List.of("look", "bar", "bar_edge", "text_align"))
+                if (o.containsKey(k)) throw new IllegalArgumentException(where + ": " + k + " is for a number");
+            String direction = choice(o.get("direction"), where + ".direction", List.of("horizontal", "vertical"));
+            return direction.equals("vertical") ? new Field("", false, 0, true, "") : null;
+        }
+        if (!kind.equals("number")) {
+            for (String k : List.of("look", "bar", "bar_edge", "text_align"))
+                if (o.containsKey(k)) throw new IllegalArgumentException(where + ": " + k + " is for a number");
+            return null;
+        }
+        String look = choice(o.get("look"), where + ".look", Field.LOOKS);
+        Object bar = o.get("bar");
+        if (bar != null && !(bar instanceof Boolean)) throw new IllegalArgumentException(where + ".bar: true or false");
+        String align = choice(o.get("text_align"), where + ".text_align", Field.ALIGNS);
+        String edge = choice(o.get("bar_edge"), where + ".bar_edge", Field.EDGES);
+        return new Field(look.isEmpty() ? "white" : look, !Boolean.FALSE.equals(bar),
+                align.equals("left") ? 0f : align.equals("center") ? 0.5f : 1f, false, edge.isEmpty() ? "bottom" : edge);
+    }
+
+    /** Where an item stands on its canvas: its top left corner, in layout units. */
+    record At(long x, long y) {
+    }
+
+    /**
+     * A box's frame colour ("" for none), the frame's width and the corner radius; a line has none of them
+     * (its colour is the item's {@code color}). A box's fill is the item's {@code background}.
+     */
+    /** {@code sectionFill}: a band's, column's or row's background ({@link #sectionFills}), tinted by the mode as the layout's background. */
+    record Shape(String frame, long frameWidth, long radius, boolean sectionFill) {
     }
 
     /** An envelope's keys, in the order its segments are drawn. */
@@ -138,18 +241,30 @@ final class Layouts {
     record Sizes(long headerHeight, long labelHeight, long valueHeight, long[] padding, long footerGap) {
     }
 
-    record Layout(String source, String vendor, String name, String format, long width, String background,
-                  boolean dividers, long gap, Texts texts, boolean title, boolean toolbar, String chooser,
+    record Layout(String source, String id, String vendor, String name, String format, long width, String background,
+                  boolean dividers, long gap, Texts texts, boolean title, boolean toolbar, String chooser, boolean wrap,
                   List<Page> pages, Sizes sizes, boolean search, int minResolved, String refresh, String typing,
-                  Stripe stripe, Modes modes, Toolbar bar, boolean fillHeight) {
-        boolean matches(Plugin plugin) {
-            if (!name.equals("*") && !name.equalsIgnoreCase(plugin.name().trim())) return false;
-            if (!vendor.isEmpty() && !vendor.equalsIgnoreCase(plugin.vendor().trim())) return false;
+                  Stripe stripe, Modes modes, Toolbar bar, boolean fillHeight, List<String> warnings) {
+        /**
+         * With an {@code id}, the plug-in with that ID (the format's own: VST3 class ID, CLAP ID, VST2
+         * unique ID); otherwise by name, and vendor and format where given.
+         */
+        boolean matches(Target plugin) {
+            if (!id.isEmpty()) return id.equalsIgnoreCase(plugin.id());
+            if (!name.equals("*") && !name.equalsIgnoreCase(plugin.name())) return false;
+            if (!vendor.isEmpty() && !vendor.equalsIgnoreCase(plugin.vendor())) return false;
             return format.isEmpty() || format.equalsIgnoreCase(plugin.format());
+        }
+
+        /** How specific the match is: an ID 4; a name with vendor and format 3, with one of them 2, alone 1; "*" 0. */
+        int specificity() {
+            if (!id.isEmpty()) return 4;
+            if (name.equals("*")) return 0;
+            return 1 + (vendor.isEmpty() ? 0 : 1) + (format.isEmpty() ? 0 : 1);
         }
     }
 
-    /** The accent stripe along the panel's top edge: a colour ("": the theme's "Knob Value Color") and a height in layout units. */
+    /** The accent stripe along the shell's top edge: a colour ("": the theme's "Knob Value Color") and a height in layout units. */
     record Stripe(String colour, long height) {
         static final long DEFAULT_HEIGHT = 2;
     }
@@ -160,11 +275,12 @@ final class Layouts {
      * {@code toolbar}. The container button is never left out.
      */
     record Toolbar(boolean pages, boolean sidechain, boolean outputs, boolean right, String style, long size, long gap,
-                   boolean list, List<String> order, String align, String background, boolean divider) {
+                   boolean list, List<String> order, String align, String background, boolean divider,
+                   List<String> pagePieces) {
         /**
          * The Parameters tab: with the page tabs, and also whenever the sidechain or outputs button stays.
          * Those buttons open pages of the same switcher, so without the Parameters tab there would be no
-         * way back to the panel.
+         * way back to the shell.
          */
         boolean parametersTab() {
             return pages || sidechain || outputs;
@@ -175,9 +291,12 @@ final class Layouts {
         /** The bar's buttons from the top: the default order (the container button at the bottom). */
         static final List<String> ORDER = List.of("layout", "list", "programs", "sidechain", "outputs", "spacer", "container");
         /** The entries an order can name; "pages" is short for "layout", "programs". */
-        static final List<String> ORDER_ENTRIES = List.of("layout", "list", "programs", "sidechain", "outputs", "container", "spacer", "pages");
-        static final Toolbar ALL = new Toolbar(true, true, true, false, "", SIZE, GAP, false, ORDER, "top", "", false);
-        static final Toolbar NONE = new Toolbar(false, false, false, false, "", SIZE, GAP, false, ORDER, "top", "", false);
+        static final List<String> ORDER_ENTRIES = List.of("layout", "list", "programs", "sidechain", "outputs", "container", "spacer", "pages",
+                "page_pieces");
+        /** The page pieces a toolbar can hold ({@code page_pieces}), shown as one group in the given order. */
+        static final List<String> PAGE_PIECES = List.of("previous", "next", "tabs", "menu");
+        static final Toolbar ALL = new Toolbar(true, true, true, false, "", SIZE, GAP, false, ORDER, "top", "", false, List.of());
+        static final Toolbar NONE = new Toolbar(false, false, false, false, "", SIZE, GAP, false, ORDER, "top", "", false, List.of());
 
         /** The bar's width added to the body: the buttons' size, the gap before the bar and, with a divider, the line and its gap. */
         long barWidth() {
@@ -186,7 +305,7 @@ final class Layouts {
     }
 
     static final List<String> TOOLBAR_PARTS = List.of("pages", "sidechain", "outputs", "search", "position", "style", "size", "gap",
-            "list", "order", "align", "background", "divider");
+            "list", "order", "align", "background", "divider", "page_pieces");
     static final List<String> RIGHT_ONLY = List.of("style", "size", "gap", "list", "order", "align", "background", "divider");
 
     /** Where mode colours can show. */
@@ -209,38 +328,118 @@ final class Layouts {
     private Layouts() {
     }
 
-    /** A panel file as last read: its layouts (or the reason it can't be used), kept while its size and time stay. */
-    private record Cached(long size, long modified, List<Layout> layouts, String error) {
+    /** A shell file as last read: its name, its layouts (or the reason it can't be used), kept while its size and time stay. */
+    private record Cached(long size, long modified, String name, List<Layout> layouts, String error) {
     }
 
     private static final Map<Path, Cached> CACHE = new ConcurrentHashMap<>();
 
-    /**
-     * The first layout (in the order the panels were chosen in Patchbay, then the order in the file)
-     * that matches the plug-in, or null. A later panel that also matches is logged once. Bitwig builds
-     * a plug-in's body often, so each file is read again only when its size or time changed.
-     */
-    static Layout find(Plugin plugin) {
-        Layout found = null;
-        String foundIn = null;
+    /** A plug-in as shells match it: its name, vendor, format (VST2, VST3, CLAP) and its own ID in that format. */
+    record Target(String name, String vendor, String format, String id) {
+        Target {
+            name = name == null ? "" : name.trim();
+            vendor = vendor == null ? "" : vendor.trim();
+            format = format == null ? "" : format.trim().toUpperCase(Locale.ROOT);
+            id = id == null ? "" : id.trim();
+        }
+
+        static Target of(Plugin plugin) {
+            return new Target(plugin.name(), plugin.vendor(), plugin.format(), plugin.pluginId());
+        }
+    }
+
+    /** A layout that matches a plug-in, with the shell it is in. */
+    record Candidate(Layout layout, Path file, String panel) {
+    }
+
+    /** Which matching layout is the best match: the most specific, then the shell's name, then its file's name. */
+    private static final java.util.Comparator<Candidate> RULE = java.util.Comparator
+            .comparingInt((Candidate c) -> -c.layout().specificity())
+            .thenComparing(Candidate::panel, String.CASE_INSENSITIVE_ORDER)
+            .thenComparing(c -> c.file().getFileName().toString(), String.CASE_INSENSITIVE_ORDER);
+
+    /** Every layout in the shell folders that matches the plug-in, best match first. */
+    static List<Candidate> candidates(Target plugin, boolean report) {
+        List<Candidate> out = new ArrayList<>();
         for (Path file : Components.panels()) {
             Cached c = cached(file);
             if (c.error != null) {
-                Panels.report("file:" + file + ":" + c.error, "panel " + file.getFileName() + " skipped: " + c.error, null);
+                if (report) Panels.report("file:" + file + ":" + c.error, "shell " + file.getFileName() + " skipped: " + c.error, null);
                 continue;
             }
-            for (Layout layout : c.layouts) {
-                if (!layout.matches(plugin)) continue;
-                if (found == null) {
-                    found = layout;
-                    foundIn = file.getFileName().toString();
-                } else {
-                    Panels.report("also:" + file + ":" + plugin.name(), "panel " + file.getFileName() + " also matches " + plugin.name()
-                            + "; " + foundIn + " is used (it was chosen first in Patchbay)", null);
-                }
-            }
+            for (Layout layout : c.layouts) if (layout.matches(plugin)) out.add(new Candidate(layout, file, c.name));
         }
-        return found;
+        out.sort(RULE);
+        return out;
+    }
+
+    /** What a plug-in uses: a layout (or null for Bitwig's own page) and the note the Panels page shows, if any. */
+    record Used(Candidate candidate, String note) {
+    }
+
+    /**
+     * What the plug-in uses. The user's choice for its ID (Shells page): None (Bitwig's own page), or a
+     * shell file, from which its first layout that matches the plug-in is used (else its first
+     * layout). Without a choice, or when the chosen file is gone or can't be used, the best match in
+     * the shell folders (with a note in the second case).
+     */
+    static Used used(Target plugin, boolean report) {
+        String choice = Components.choice(plugin);
+        if (Components.NONE.equals(choice)) return new Used(null, "");
+        if (choice != null) {
+            Path file = Path.of(choice);
+            Cached c = Files.isRegularFile(file) ? cached(file) : null;
+            if (c != null && c.error == null && !c.layouts.isEmpty()) {
+                Layout pick = c.layouts.get(0);
+                for (Layout l : c.layouts) if (l.matches(plugin)) {
+                    pick = l;
+                    break;
+                }
+                return new Used(new Candidate(pick, file, c.name), "");
+            }
+            String why = c == null ? "is missing" : "can't be used" + (c.error == null ? "" : ": " + c.error);
+            List<Candidate> best = candidates(plugin, report);
+            String note = "The chosen shell " + file.getFileName() + " " + why + "; "
+                    + (best.isEmpty() ? "Bitwig's own page is shown" : best.get(0).panel() + " is used") + " until another is chosen";
+            if (report) Panels.report("choice:" + file + ":" + plugin.name(), note, null);
+            return new Used(best.isEmpty() ? null : best.get(0), note);
+        }
+        List<Candidate> best = candidates(plugin, report);
+        return new Used(best.isEmpty() ? null : best.get(0), "");
+    }
+
+    /**
+     * The layout for the plug-in, or null (Bitwig's own page): as {@link #used}. Other shells that also
+     * match are logged once. Bitwig builds a plug-in's body often, so each file is read again only
+     * when its size or time changed.
+     */
+    static Layout find(Plugin plugin) {
+        Target target = Target.of(plugin);
+        Candidate used = used(target, true).candidate();
+        if (used == null) return null;
+        for (String warning : used.layout().warnings()) Panels.report("layout-warning:" + used.layout().source(), used.layout().source() + ": " + warning, null);
+        return used.layout();
+    }
+
+    /** The shell file whose layout {@link #find} uses for the plug-in, or null. */
+    static Path chosenFile(Plugin plugin) {
+        Candidate used = used(Target.of(plugin), false).candidate();
+        return used == null ? null : used.file();
+    }
+
+    /** A shell file's name (its {@code "name"}, else the file's name without .json) and its layouts, or why it can't be used. */
+    record Panel(Path file, String name, List<Layout> layouts, String error) {
+    }
+
+    static Panel panel(Path file) {
+        Cached c = cached(file);
+        return new Panel(file, c.name, c.layouts, c.error);
+    }
+
+    /** The file's name without {@code .json}. */
+    static String baseName(Path file) {
+        String n = file.getFileName().toString();
+        return n.toLowerCase(Locale.ROOT).endsWith(".json") ? n.substring(0, n.length() - 5) : n;
     }
 
     private static Cached cached(Path file) {
@@ -249,30 +448,47 @@ final class Layouts {
             size = Files.size(file);
             modified = Files.getLastModifiedTime(file).toMillis();
         } catch (IOException e) {
-            return new Cached(-1, -1, List.of(), "it can't be read: " + e.getMessage());
+            return new Cached(-1, -1, baseName(file), List.of(), "it can't be read: " + e.getMessage());
         }
         Cached c = CACHE.get(file);
         if (c != null && c.size == size && c.modified == modified) return c;
+        String name = baseName(file);
         try {
-            c = new Cached(size, modified, read(file), null);
+            String text = Files.readString(file, StandardCharsets.UTF_8);
+            name = topName(text, name);
+            c = new Cached(size, modified, name, parse(text, file.getFileName().toString()), null);
         } catch (Throwable t) {
-            c = new Cached(size, modified, List.of(), String.valueOf(t.getMessage()));
+            c = new Cached(size, modified, name, List.of(), String.valueOf(t.getMessage()));
         }
         CACHE.put(file, c);
         return c;
+    }
+
+    /** The shell's top-level {@code "name"} (text, or a whole number as its digits), else {@code fallback}. */
+    private static String topName(String text, String fallback) {
+        try {
+            if (Json.parse(text) instanceof Map<?, ?> top) {
+                Object n = top.get("name");
+                String s = n instanceof String t ? t : n instanceof Double d && d == Math.rint(d) ? Long.toString(d.longValue()) : "";
+                if (!s.isBlank()) return s.trim().replaceAll("\\s+", " ");
+            }
+        } catch (Throwable t) {
+            // not JSON: the file's name; parse() says why
+        }
+        return fallback;
     }
 
     static List<Layout> read(Path file) throws IOException {
         return parse(Files.readString(file, StandardCharsets.UTF_8), file.getFileName().toString());
     }
 
-    /** A panel file's layouts; throws with the reason when it isn't a valid panel. */
+    /** A shell file's layouts; throws with the reason when it isn't a valid shell. */
     static List<Layout> parse(String text, String source) {
         Object root = Json.parse(text);
         List<Layout> out = new ArrayList<>();
         Map<String, Object> top = map(root, "the file");
-        if (top.containsKey("sheet")) throw new IllegalArgumentException("this is a sheet, not a panel");
-        optString(top.get("name"), "name"); // the panel's name, as Patchbay lists it
+        if (top.containsKey("sheet")) throw new IllegalArgumentException("this is a sheet, not a shell");
+        optString(top.get("name"), "name"); // the shell's name, as the Shells page shows it
         if (top.containsKey("layouts")) {
             int i = 0;
             for (Object o : list(top.get("layouts"), "layouts")) out.add(layout(map(o, "layouts[" + i + "]"), source + " #" + (++i)));
@@ -287,9 +503,12 @@ final class Layouts {
         String name = string(match.get("name"), "match.name");
         if (name.isBlank()) throw new IllegalArgumentException("match.name is empty");
         String vendor = optString(match.get("vendor"), "match.vendor");
+        String id = optString(match.get("id"), "match.id");
         String format = optString(match.get("format"), "match.format");
         long width = o.get("width") == null ? 0 : Math.round(number(o.get("width"), "width"));
         List<Page> pages = new ArrayList<>();
+        ALL_DIVIDERS.set(Boolean.TRUE.equals(o.get("dividers"))); // read with the canvases' sections
+        try {
         if (o.containsKey("pages")) {
             if (o.containsKey("columns")) throw new IllegalArgumentException("a layout has either columns or pages, not both");
             int i = 0;
@@ -305,9 +524,9 @@ final class Layouts {
             pages.add(new Page("", columns(o.get("columns"), "columns"),
                     o.get("footer") == null ? List.of() : items(o.get("footer"), "footer")));
         }
-        String chooser = optString(o.get("page_chooser"), "page_chooser").trim().toLowerCase(Locale.ROOT);
-        if (chooser.isEmpty()) chooser = "tabs";
-        if (!chooser.equals("tabs") && !chooser.equals("dropdown")) throw new IllegalArgumentException("page_chooser must be tabs or dropdown");
+        } finally {
+            ALL_DIVIDERS.remove();
+        }
         Texts texts = new Texts(text(o, "title_font", "title_color", "layout"), text(o, "header_font", "header_color", "layout"),
                 text(o, "label_font", "label_color", "layout"), text(o, "value_font", "value_color", "layout"));
         int minResolved = o.get("min_resolved") == null ? 100 : (int) Math.round(number(o.get("min_resolved"), "min_resolved"));
@@ -344,16 +563,45 @@ final class Layouts {
                     t.get("outputs") == null || bool(t.get("outputs"), "toolbar.outputs"),
                     right, right ? (t.get("style") == null ? "Borderless" : string(t.get("style"), "toolbar.style").trim()) : "", size, gap,
                     t.get("list") != null && bool(t.get("list"), "toolbar.list"), order(t), align(t),
-                    optString(t.get("background"), "toolbar.background").trim(), bool(t.get("divider"), "toolbar.divider"));
+                    barBackground(optString(t.get("background"), "toolbar.background").trim(), right), bool(t.get("divider"), "toolbar.divider"),
+                    pagePieces(t.get("page_pieces"), right));
             if (right || (t.get("search") != null && !bool(t.get("search"), "toolbar.search"))) search = false;
         }
-        return new Layout(source, vendor.trim(), name.trim(), format.trim(), width,
+        // "page_chooser": tabs or dropdown on the title line, or none; left out, the title line has tabs only while
+        // nothing else turns the pages (no page button, no toolbar page pieces)
+        boolean buttons = pageButtons(pages);
+        String chooser = choice(o.get("page_chooser"), "page_chooser", List.of("tabs", "dropdown", "none"));
+        if (chooser.isEmpty()) chooser = buttons || !bar.pagePieces().isEmpty() ? "none" : "tabs";
+        return new Layout(source, id.trim(), vendor.trim(), name.trim(), format.trim(), width,
                 optString(o.get("background"), "background"), bool(o.get("dividers"), "dividers"),
                 gap(o.get("gap"), "gap"), texts, o.get("title") == null || bool(o.get("title"), "title"),
-                row, chooser, pages, sizes, search, minResolved,
+                row, chooser, bool(o.get("page_wrap"), "page_wrap"), pages, sizes, search, minResolved,
                 choice(o.get("refresh"), "refresh", REFRESH), choice(o.get("typing"), "typing", TYPING),
                 stripe(o.get("stripe")), modes(o, o.get("stripe") != null && !Boolean.FALSE.equals(o.get("stripe"))), bar,
-                bool(o.get("fill_height"), "fill_height"));
+                bool(o.get("fill_height"), "fill_height"), outside(pages));
+    }
+
+    /** What stands outside its canvas by the sizes the layout gives: that part isn't shown (a warning, not a refusal). */
+    private static List<String> outside(List<Page> pages) {
+        List<String> out = new ArrayList<>();
+        for (Page page : pages) {
+            for (Column column : page.columns()) outside(column.items(), null, out);
+            outside(page.footer(), null, out);
+        }
+        return List.copyOf(out);
+    }
+
+    private static void outside(List<Item> items, Item canvas, List<String> out) {
+        for (Item item : items) {
+            if (canvas != null) {
+                long w = Math.max(1, Math.max(item.width(), item.knobPx())), h = Math.max(1, Math.max(item.height(), item.knobPx()));
+                At at = item.at();
+                if (at.x() < 0 || at.y() < 0 || at.x() + w > canvas.width() || at.y() + h > canvas.height())
+                    out.add(item.what() + " at " + at.x() + ", " + at.y() + (item.width() > 0 || item.height() > 0 || item.knobPx() > 0 ? " (" + w + " x " + h + ")" : "")
+                            + " runs outside its canvas (" + canvas.width() + " x " + canvas.height() + "); that part isn't shown");
+            }
+            outside(item.children(), item.kind().equals("canvas") ? item : null, out);
+        }
     }
 
     /** The bar's "order": its entries from the top; at most one of each but "spacer". Default {@link Toolbar#ORDER}. */
@@ -369,6 +617,67 @@ final class Layouts {
             }
         }
         return List.copyOf(out);
+    }
+
+    /** The right-hand bar's background: its own, else the colour of Bitwig's device title bar (unselected). */
+    static final String BAR_BACKGROUND = "Device Header";
+
+    private static String barBackground(String own, boolean right) {
+        return right && own.isEmpty() ? BAR_BACKGROUND : own;
+    }
+
+    /**
+     * "page_pieces": the toolbar's page pieces in order (previous, next, tabs, menu), each at most once; the menu is
+     * for the top row only. Empty when absent.
+     */
+    private static List<String> pagePieces(Object o, boolean right) {
+        if (o == null) return List.of();
+        List<String> out = new ArrayList<>();
+        for (Object e : list(o, "toolbar.page_pieces")) {
+            String v = string(e, "toolbar.page_pieces").trim().toLowerCase(Locale.ROOT);
+            if (!Toolbar.PAGE_PIECES.contains(v)) throw new IllegalArgumentException("toolbar.page_pieces: '" + v + "' is not one of " + Toolbar.PAGE_PIECES);
+            if (out.contains(v)) throw new IllegalArgumentException("toolbar.page_pieces: '" + v + "' twice");
+            if (right && v.equals("menu")) throw new IllegalArgumentException("toolbar.page_pieces: no menu with \"position\": \"right\" (it is for the top row)");
+            out.add(v);
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Whether any page has a page button ({"page": ...}); a page number must be one of the layout's pages (from 1).
+     */
+    private static boolean pageButtons(List<Page> pages) {
+        List<Item> found = new ArrayList<>();
+        for (Page page : pages) {
+            for (Column column : page.columns()) pageButtons(column.items(), found);
+            pageButtons(page.footer(), found);
+        }
+        for (Item b : found) {
+            if (b.ref().equals("previous") || b.ref().equals("next")) continue;
+            int n = Integer.parseInt(b.ref());
+            if (n > pages.size())
+                throw new IllegalArgumentException("a page button goes to page " + n + ", but the layout has " + pages.size() + (pages.size() == 1 ? " page" : " pages"));
+        }
+        return !found.isEmpty();
+    }
+
+    private static void pageButtons(List<Item> items, List<Item> out) {
+        for (Item item : items) {
+            if (item.kind().equals("page")) out.add(item);
+            pageButtons(item.children(), out);
+        }
+    }
+
+    /** A page button's action: "previous", "next", or a page number from 1 (as text). */
+    private static String pageAction(Object o, String where) {
+        if (o instanceof Double d) {
+            if (d != Math.rint(d) || d < 1 || d > 99) throw new IllegalArgumentException(where + " must be previous, next or a page number (1 and up)");
+            return String.valueOf(d.longValue());
+        }
+        String v = string(o, where).trim().toLowerCase(Locale.ROOT);
+        if (v.equals("prev")) v = "previous";
+        if (!v.equals("previous") && !v.equals("next")) throw new IllegalArgumentException(where + " must be previous, next or a page number (1 and up)");
+        return v;
     }
 
     /** The bar's "align" (top, center, bottom; default top); only for an order without a spacer. */
@@ -434,8 +743,8 @@ final class Layouts {
             if (apply.isEmpty()) throw new IllegalArgumentException("mode_colors.apply is empty");
         }
         if (apply.contains("stripe") && !stripe) throw new IllegalArgumentException("mode_colors.apply: stripe needs the layout's stripe");
-        if (apply.contains("background_tint") && optString(layout.get("background"), "background").isBlank())
-            throw new IllegalArgumentException("mode_colors.apply: background_tint needs the layout's background");
+        if (apply.contains("background_tint") && optString(layout.get("background"), "background").isBlank() && !hasSectionFill(layout))
+            throw new IllegalArgumentException("mode_colors.apply: background_tint needs a background: the layout's, or a band's, column's or row's");
         for (Map.Entry<String, Map<String, String>> e : colours.entrySet())
             for (String t : e.getValue().keySet())
                 if (!t.isEmpty() && !apply.contains(t)) throw new IllegalArgumentException("mode_colors.map." + e.getKey() + "." + t + ": " + t + " is not in apply");
@@ -450,8 +759,8 @@ final class Layouts {
         }
         if (apply.contains("toolbar")) {
             Object tb = layout.get("toolbar");
-            if (!(tb instanceof Map<?, ?> t) || !"right".equals(t.get("position")) || !(t.get("background") instanceof String b) || b.isBlank())
-                throw new IllegalArgumentException("mode_colors.apply: toolbar needs a right-hand toolbar with a background");
+            if (!(tb instanceof Map<?, ?> t) || !"right".equals(t.get("position")))
+                throw new IllegalArgumentException("mode_colors.apply: toolbar needs a right-hand toolbar");
         }
         return new Modes(param, colours, List.copyOf(apply), mix);
     }
@@ -505,11 +814,27 @@ final class Layouts {
     private static List<Item> items(Object o, String where) {
         List<Item> items = new ArrayList<>();
         int i = 0;
-        for (Object io : list(o, where)) items.add(item(map(io, where + "[" + i + "]"), where + "[" + i++ + "]"));
+        for (Object io : list(o, where)) items.add(item(map(io, where + "[" + i + "]"), where + "[" + i++ + "]", false));
         return items;
     }
 
-    private static Item item(Map<String, Object> o, String where) {
+    /** A canvas's items: each with its position. */
+    private static List<Item> placed(Object o, String where) {
+        List<Item> items = new ArrayList<>();
+        int i = 0;
+        for (Object io : list(o, where)) {
+            String w = where + "[" + i++ + "]";
+            Map<String, Object> m = map(io, w);
+            if (m.containsKey("spacer")) throw new IllegalArgumentException(w + ": no spacer on a canvas (items stand at their x and y)");
+            if (m.containsKey("fill_height")) throw new IllegalArgumentException(w + ": no fill_height on a canvas (give the item a height)");
+            Item item = item(m, w, true);
+            items.add(item.at(position(m.get("x"), w + ".x"), position(m.get("y"), w + ".y")));
+        }
+        return items;
+    }
+
+    /** {@code canvas}: whether the item is one of a canvas's. */
+    private static Item item(Map<String, Object> o, String where, boolean canvas) {
         String kind = null;
         for (String k : KINDS) {
             if (!o.containsKey(k)) continue;
@@ -519,21 +844,36 @@ final class Layouts {
         if (kind == null) throw new IllegalArgumentException(where + ": an item needs one of " + String.join(", ", KINDS) + "; found " + o.keySet());
         String background = optString(o.get("background"), where + ".background");
         if (!kind.equals("row") && o.containsKey("padding")) throw new IllegalArgumentException(where + ": padding is for rows and columns (put the item in a row)");
+        if (kind.equals("canvas")) {
+            if (o.containsKey("fill_height")) throw new IllegalArgumentException(where + ": no fill_height on a canvas (it is as tall as its height)");
+            long width = size(o.get("width"), where + ".width"), height = size(o.get("height"), where + ".height");
+            if (width <= 0 || height <= 0) throw new IllegalArgumentException(where + ": a canvas needs width and height");
+            List<Item> children = new ArrayList<>(sectionFills(o.get("sections"), width, height, where)); // behind the lines and the items
+            children.addAll(sectionLines(o.get("sections"), width, height, where)); // behind the items
+            children.addAll(placed(o.get("canvas"), where + ".canvas"));
+            return new Item(kind, "", "", true, "", 0, "", "", 0, "", Text.NONE, Text.NONE, Format.PLUGIN, List.of(), null, "", "",
+                    width, height, background, place(o, where), List.copyOf(children), null, null, null, List.of(), "", null, null, Map.of());
+        }
+        if (kind.equals("box") || kind.equals("line")) {
+            if (!canvas) throw new IllegalArgumentException(where + ": a " + kind + " is for a canvas");
+            return shape(kind, o, background, where);
+        }
         if (kind.equals("row")) {
             return new Item(kind, "", "", false, "", 0, "", "", 0, "", Text.NONE, Text.NONE, Format.PLUGIN, List.of(), null, "", "",
-                    size(o.get("width"), where + ".width"), 0, background, place(o, where), items(o.get("row"), where + ".row"), null);
+                    size(o.get("width"), where + ".width"), 0, background, place(o, where), items(o.get("row"), where + ".row"), null, null, null, List.of(), "", null, null, Map.of());
         }
         if (kind.equals("spacer")) { // {"spacer": true}: takes the spare height of its column (or width of its row)
             if (!Boolean.TRUE.equals(o.get("spacer"))) throw new IllegalArgumentException(where + ".spacer must be true");
             for (String k : o.keySet()) if (!k.equals("spacer")) throw new IllegalArgumentException(where + ": a spacer takes no other keys (found " + k + ")");
             return new Item(kind, "", "", true, "", 0, "", "", 0, "", Text.NONE, Text.NONE, Format.PLUGIN, List.of(), null, "", "",
-                    0, 0, "", new Place(-1, -1, -1, true, null), List.of(), null);
+                    0, 0, "", new Place(-1, -1, -1, true, null), List.of(), null, null, null, List.of(), "", null, null, Map.of());
         }
         if (kind.equals("envelope")) {
             return new Item(kind, "", "", true, "", 0, "", "", 0, "", text(o, "font", "color", where), Text.NONE, Format.PLUGIN,
                     List.of(), null, "", "", size(o.get("width"), where + ".width"), size(o.get("height"), where + ".height"),
-                    background, place(o, where), List.of(), envelope(o, where));
+                    background, place(o, where), List.of(), envelope(o, where), null, null, List.of(), "", null, null, Map.of());
         }
+        if (kind.equals("view")) return view(o, background, where);
         String label = "", icon = "";
         long iconSize = 0;
         boolean hideLabel = false;
@@ -554,15 +894,422 @@ final class Layouts {
         if (o.get("size") instanceof Double) knobPx = size(o.get("size"), where + ".size"); // an exact knob size
         else size = optString(o.get("size"), where + ".size").trim().toLowerCase(Locale.ROOT);
         if (!size.isEmpty() && !KNOB_SIZES.contains(size)) throw new IllegalArgumentException(where + ": size must be a number or one of " + KNOB_SIZES);
-        String ref = string(o.get(kind), where + "." + kind);
+        if (!kind.equals("button") && o.containsKey("press")) throw new IllegalArgumentException(where + ": press is for a button");
+        String ref = kind.equals("page") ? pageAction(o.get(kind), where + ".page") : string(o.get(kind), where + "." + kind);
+        List<Choice> itemChoices = choices(o.get("choices"), where + ".choices");
+        ValueMap itemValues = o.get("values") == null ? null : ValueMap.parse(map(o.get("values"), where + ".values"), where + ".values");
         return new Item(kind, kind.equals("text") ? ref : ref.trim(), label, hideLabel, icon, iconSize,
                 optString(o.get("style"), where + ".style"), size, knobPx, optString(o.get("knob_style"), where + ".knob_style"),
                 text(o, "font", "color", where), text(o, "value_font", "value_color", where),
-                format(o.get("value_format"), where + ".value_format"), choices(o.get("choices"), where + ".choices"),
-                o.get("values") == null ? null : ValueMap.parse(map(o.get("values"), where + ".values"), where + ".values"),
+                format(o.get("value_format"), where + ".value_format"), itemChoices, itemValues,
                 choice(o.get("refresh"), where + ".refresh", REFRESH), choice(o.get("typing"), where + ".typing", TYPING),
                 size(o.get("width"), where + ".width"), size(o.get("height"), where + ".height"), background,
-                place(o, where), List.of(), null);
+                place(o, where), List.of(), null, null, null, alternatives(o.get("alternatives"), kind, where + ".alternatives"),
+                kind.equals("button") ? press(o, where) : "", Snap.parse(o.get("snap"), itemValues, itemChoices, where + ".snap"),
+                field(o, kind, where), Map.of());
+    }
+
+    /**
+     * A custom view's role: the parameter reference ("" for none) and the shell's own real units for it, each NaN or ""
+     * when the view's declared one stands ({@code min}, {@code max}, {@code scale} "linear" or "log").
+     */
+    record ViewRole(String ref, double min, double max, String scale) {
+        static final ViewRole NONE = new ViewRole("", Double.NaN, Double.NaN, "");
+
+        /** Whether the shell sets any of the role's units. */
+        boolean hasUnits() { return !Double.isNaN(min) || !Double.isNaN(max) || !scale.isEmpty(); }
+    }
+
+    static final List<String> VIEW_SCALES = List.of("linear", "log");
+
+    /**
+     * A custom view (Framework: Nitro Devices' registry): {@code {"view": "<kind>", "roles": {"<role>": <role>}}}, a role
+     * being a parameter reference, null, or {@code {"param": <reference or null>, "min", "max", "scale"}} (the shell's own
+     * real units for it, over the view's declared ones; any of them), with {@code width} and {@code height} (layout units;
+     * the view's own size when left out), {@code background} and placement. A role left out or null is assigned to nothing.
+     */
+    private static Item view(Map<String, Object> o, String background, String where) {
+        for (String k : o.keySet())
+            if (!List.of("view", "roles", "width", "height", "background", "align", "valign", "x", "y", "section", "fill_height").contains(k))
+                throw new IllegalArgumentException(where + ": a view takes no " + k);
+        String kind = string(o.get("view"), where + ".view").trim();
+        if (kind.isEmpty()) throw new IllegalArgumentException(where + ".view: no view chosen");
+        Map<String, ViewRole> roles = new java.util.LinkedHashMap<>();
+        if (o.get("roles") != null)
+            for (var e : map(o.get("roles"), where + ".roles").entrySet())
+                roles.put(e.getKey(), viewRole(e.getValue(), where + ".roles." + e.getKey()));
+        return new Item("view", kind, "", true, "", 0, "", "", 0, "", Text.NONE, Text.NONE, Format.PLUGIN, List.of(), null, "", "",
+                size(o.get("width"), where + ".width"), size(o.get("height"), where + ".height"), background, place(o, where),
+                List.of(), null, null, null, List.of(), "", null, null, java.util.Collections.unmodifiableMap(roles));
+    }
+
+    /** A view's role: a reference, null, or {param, min, max, scale}. */
+    private static ViewRole viewRole(Object v, String where) {
+        if (v == null) return ViewRole.NONE;
+        if (!(v instanceof Map<?, ?>)) return new ViewRole(string(v, where).trim(), Double.NaN, Double.NaN, "");
+        Map<String, Object> m = map(v, where);
+        for (String k : m.keySet())
+            if (!List.of("param", "min", "max", "scale").contains(k)) throw new IllegalArgumentException(where + ": a role takes no " + k + " (param, min, max, scale)");
+        String ref = m.get("param") == null ? "" : string(m.get("param"), where + ".param").trim();
+        double min = viewNumber(m.get("min"), where + ".min"), max = viewNumber(m.get("max"), where + ".max");
+        String scale = m.get("scale") == null ? "" : string(m.get("scale"), where + ".scale").trim().toLowerCase(java.util.Locale.ROOT);
+        if (!scale.isEmpty() && !VIEW_SCALES.contains(scale)) throw new IllegalArgumentException(where + ".scale must be linear or log");
+        if (!Double.isNaN(min) && min == max) throw new IllegalArgumentException(where + ": min and max must differ");
+        if (scale.equals("log") && ((!Double.isNaN(min) && min <= 0) || (!Double.isNaN(max) && max <= 0)))
+            throw new IllegalArgumentException(where + ": a log scale needs min and max above 0");
+        return new ViewRole(ref, min, max, scale);
+    }
+
+    private static double viewNumber(Object v, String where) {
+        if (v == null) return Double.NaN;
+        if (!(v instanceof Number n) || !Double.isFinite(n.doubleValue())) throw new IllegalArgumentException(where + " must be a number");
+        return n.doubleValue();
+    }
+
+    /** What pressing a parameter button does: "flip" (the other of 0 and 1), the default, or "momentary" (1 while held). */
+    static final List<String> PRESS = List.of("flip", "momentary");
+
+    /** A parameter button's press; a button takes only the keys a push button can use. */
+    private static String press(Map<String, Object> o, String where) {
+        for (String key : List.of("choices", "values", "typing", "value_format", "refresh", "size", "knob_style", "value_font", "value_color"))
+            if (o.containsKey(key)) throw new IllegalArgumentException(where + ": a button takes no " + key);
+        String press = choice(o.get("press"), where + ".press", PRESS);
+        return press.isEmpty() ? "flip" : press;
+    }
+
+    /** The control kinds that take {@code alternatives}. */
+    private static final List<String> SWITCHABLE = List.of("knob", "dropdown", "options", "toggle", "value", "number", "slider", "button");
+    private static final List<String> ALTERNATIVE_KEYS = List.of("when", "bind", "values", "typing", "choices");
+
+    /**
+     * {@code "alternatives": [{"when": {"param": <ref>, "values": [<option>, ...]} or {"param", "range": [lo, hi]},
+     * "bind": <ref>}, ...]}: checked in order, the first that matches binds the control; with none, its own parameter.
+     */
+    private static List<Alternative> alternatives(Object o, String kind, String where) {
+        if (o == null) return List.of();
+        if (!SWITCHABLE.contains(kind)) throw new IllegalArgumentException(where + ": alternatives are for " + SWITCHABLE);
+        List<Alternative> out = new ArrayList<>();
+        int i = 0;
+        for (Object e : list(o, where)) {
+            String w = where + "[" + i++ + "]";
+            Map<String, Object> rule = map(e, w);
+            Map<String, Object> when = map(rule.get("when"), w + ".when");
+            String param = string(when.get("param"), w + ".when.param").trim();
+            String bind = string(rule.get("bind"), w + ".bind").trim();
+            if (param.isEmpty() || bind.isEmpty()) throw new IllegalArgumentException(w + ": when.param and bind name parameters");
+            for (String key : rule.keySet())
+                if (!ALTERNATIVE_KEYS.contains(key)) throw new IllegalArgumentException(w + ": unknown key '" + key + "' " + ALTERNATIVE_KEYS);
+            ValueMap mapping = rule.get("values") == null ? null : ValueMap.parse(map(rule.get("values"), w + ".values"), w + ".values");
+            String typing = choice(rule.get("typing"), w + ".typing", TYPING);
+            List<Choice> choices = choices(rule.get("choices"), w + ".choices");
+            if ((mapping != null || !typing.isEmpty()) && !kind.equals("knob") && !kind.equals("number"))
+                throw new IllegalArgumentException(w + ": values and typing are for typed values on a knob or a number");
+            if (!choices.isEmpty() && !kind.equals("knob") && !kind.equals("number") && !kind.equals("dropdown") && !kind.equals("options"))
+                throw new IllegalArgumentException(w + ": choices are for a knob or a number (typed names) or a dropdown or an option list");
+            if (typing.equals("mapping") && mapping == null) throw new IllegalArgumentException(w + ": \"typing\": \"mapping\" needs \"values\"");
+            boolean byValues = when.containsKey("values"), byRange = when.containsKey("range");
+            if (byValues == byRange) throw new IllegalArgumentException(w + ".when needs one of values or range");
+            if (byValues) {
+                List<String> values = new ArrayList<>();
+                int k = 0;
+                for (Object v : list(when.get("values"), w + ".when.values")) values.add(string(v, w + ".when.values[" + k++ + "]").trim());
+                if (values.isEmpty()) throw new IllegalArgumentException(w + ".when.values is empty");
+                out.add(new Alternative(param, List.copyOf(values), 0, 1, bind, mapping, typing, choices));
+            } else {
+                List<Object> range = list(when.get("range"), w + ".when.range");
+                if (range.size() != 2) throw new IllegalArgumentException(w + ".when.range must be [lo, hi]");
+                double lo = number(range.get(0), w + ".when.range[0]"), hi = number(range.get(1), w + ".when.range[1]");
+                if (lo < 0 || hi > 1 || lo > hi) throw new IllegalArgumentException(w + ".when.range: normalised, 0 <= lo <= hi <= 1");
+                out.add(new Alternative(param, null, lo, hi, bind, mapping, typing, choices));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * {"box": true, "width", "height", "background", "frame", "frame_width", "radius"}, or {"line": "horizontal" |
+     * "vertical", "width", "height", "color"}: a line's length is required, its thickness 1 unless given.
+     */
+    private static Item shape(String kind, Map<String, Object> o, String background, String where) {
+        return shape(kind, o, background, where, false);
+    }
+
+    private static Item shape(String kind, Map<String, Object> o, String background, String where, boolean sectionFill) {
+        long width = size(o.get("width"), where + ".width"), height = size(o.get("height"), where + ".height");
+        Shape shape = new Shape("", 0, 0, false);
+        if (kind.equals("box")) {
+            if (!Boolean.TRUE.equals(o.get("box"))) throw new IllegalArgumentException(where + ".box must be true");
+            if (width <= 0 || height <= 0) throw new IllegalArgumentException(where + ": a box needs width and height");
+            String frame = optString(o.get("frame"), where + ".frame").trim();
+            if (frame.isEmpty() && background.isBlank()) throw new IllegalArgumentException(where + ": a box needs a background or a frame");
+            shape = new Shape(frame, o.get("frame_width") == null ? 1 : size(o.get("frame_width"), where + ".frame_width"),
+                    gap(o.get("radius"), where + ".radius"), sectionFill);
+        } else {
+            boolean across = choice(string(o.get("line"), where + ".line"), where + ".line", List.of("horizontal", "vertical")).equals("horizontal");
+            if (across ? width <= 0 : height <= 0) throw new IllegalArgumentException(where + ": a " + (across ? "horizontal line needs width" : "vertical line needs height"));
+            width = Math.max(1, width);
+            height = Math.max(1, height);
+        }
+        return new Item(kind, "", "", true, "", 0, "", "", 0, "", new Text("", optString(o.get("color"), where + ".color").trim()), Text.NONE, Format.PLUGIN,
+                List.of(), null, "", "", width, height, background.trim(), place(o, where), List.of(), null, null, shape, List.of(), "", null, null, Map.of());
+    }
+
+    /** The layout's {@code dividers} while its pages are read: every canvas column then shows its divider. */
+    private static final ThreadLocal<Boolean> ALL_DIVIDERS = ThreadLocal.withInitial(() -> false);
+
+    /**
+     * A canvas's section dividers, as lines in Bitwig's separator colour (lines with no colour of their own). The
+     * sections are one band of columns ({@code {"columns": [...]}}) or, with {@code "bands": [...]}, several bands
+     * stacked down the canvas, each {@code {"columns", "size", "pin", "divider"}} (columns left out: one column).
+     * Lines drawn: along the left edge of each column after the first with {@code "divider": true} (or every one with
+     * the layout's {@code dividers}), from its band's top to its bottom; along the top of each band after the first
+     * with {@code "divider": true}, across the whole canvas; along the top of each row after the first whose
+     * {@code row_dividers} entry is true (a list parallel to {@code rows}), across its column only; and with
+     * {@code "lines": true} every line between
+     * bands, between columns and between a column's rows. Where they stand follows Designer: Shell's rule
+     * ({@code arrange.sections}): bands share the canvas height and columns its width (every band cuts the full
+     * width), rows share their band's height; pinned ones ({@code pin}, {@code pins}) take their size, the others
+     * share the rest by weight ({@code size}, {@code rows}; 1 when left out), cut at whole units, halves up. Sections
+     * are the designer's guides, so a key that can't be read is taken as left out, never refused.
+     */
+    static List<Item> sectionLines(Object o, long width, long height, String where) {
+        if (!(o instanceof Map<?, ?> sections)) return List.of();
+        boolean all = Boolean.TRUE.equals(sections.get("lines"));
+        List<Map<?, ?>> bands = new ArrayList<>();
+        if (sections.get("bands") instanceof List<?> list && !list.isEmpty()) {
+            for (Object band : list) bands.add(band instanceof Map<?, ?> m ? m : Map.of());
+        } else if (sections.get("columns") instanceof List<?> cols && !cols.isEmpty()) {
+            bands.add(sections); // one band: today's sections
+        } else {
+            return List.of();
+        }
+        int nb = bands.size();
+        double[] bw = new double[nb];
+        Long[] bp = new Long[nb];
+        for (int k = 0; k < nb; k++) {
+            bw[k] = nb == 1 ? 1 : weightOf(bands.get(k).get("size"));
+            bp[k] = nb == 1 ? null : pinOf(bands.get(k).get("pin"));
+        }
+        long[] tops = starts(lengths(bw, bp, height));
+        List<Item> out = new ArrayList<>();
+        for (int k = 0; k < nb; k++) {
+            long top = tops[k], tall = tops[k + 1] - tops[k];
+            if (k > 0 && width > 0 && (all || Boolean.TRUE.equals(bands.get(k).get("divider")))) out.add(line("horizontal", 0, top, width, where));
+            List<?> cols = bands.get(k).get("columns") instanceof List<?> l && !l.isEmpty() ? l : List.of(Map.of());
+            columnLines(cols, width, top, tall, all, out, where);
+        }
+        return out;
+    }
+
+    /** One band's column lines and row lines (with {@code all}, every one), the band {@code tall} high from {@code top}. */
+    private static void columnLines(List<?> cols, long width, long top, long tall, boolean all, List<Item> out, String where) {
+        boolean every = all || ALL_DIVIDERS.get();
+        int n = cols.size();
+        double[] weights = new double[n];
+        Long[] pins = new Long[n];
+        for (int i = 0; i < n; i++) {
+            Map<?, ?> c = cols.get(i) instanceof Map<?, ?> m ? m : Map.of();
+            weights[i] = weightOf(c.get("size"));
+            pins[i] = pinOf(c.get("pin"));
+        }
+        long[] xs = starts(lengths(weights, pins, width));
+        for (int i = 0; i < n; i++) {
+            Map<?, ?> c = cols.get(i) instanceof Map<?, ?> m ? m : Map.of();
+            List<?> rowLines = c.get("row_dividers") instanceof List<?> l ? l : List.of(); // per row: a line along its top
+            if (c.get("rows") instanceof List<?> rows && rows.size() > 1 && (all || rowLines.contains(Boolean.TRUE))) { // lines between its rows
+                double[] rw = new double[rows.size()];
+                Long[] rp = new Long[rows.size()];
+                List<?> rowPins = c.get("pins") instanceof List<?> l ? l : List.of();
+                for (int j = 0; j < rw.length; j++) {
+                    rw[j] = weightOf(rows.get(j));
+                    rp[j] = j < rowPins.size() ? pinOf(rowPins.get(j)) : null;
+                }
+                long[] ys = starts(lengths(rw, rp, tall));
+                for (int j = 1; j < rw.length; j++) // not above the first row; within this column only
+                    if (xs[i + 1] > xs[i] && (all || (j < rowLines.size() && Boolean.TRUE.equals(rowLines.get(j)))))
+                        out.add(line("horizontal", xs[i], top + ys[j], xs[i + 1] - xs[i], where));
+            }
+            if (i > 0 && tall > 0 && (every || Boolean.TRUE.equals(c.get("divider")))) out.add(line("vertical", xs[i], top, tall, where));
+        }
+    }
+
+    /** A background as written: a colour (trimmed text), or null for none; anything else is taken as none (sections are guides). */
+    private static String fillOf(Object v) {
+        return v instanceof String s && !s.isBlank() ? s.trim() : null;
+    }
+
+    /** Whether anywhere in the layout a canvas's sections have a background (a band's, column's or row's). */
+    static boolean hasSectionFill(Object o) {
+        if (o instanceof List<?> l) {
+            for (Object x : l) if (hasSectionFill(x)) return true;
+            return false;
+        }
+        if (!(o instanceof Map<?, ?> m)) return false;
+        if (m.get("sections") instanceof Map<?, ?> s) {
+            boolean many = s.get("bands") instanceof List<?> bl && bl.size() > 1;
+            List<?> bands = s.get("bands") instanceof List<?> bl && !bl.isEmpty() ? bl : List.of(s);
+            for (Object b : bands) {
+                if (!(b instanceof Map<?, ?> band)) continue;
+                if (many && fillOf(band.get("background")) != null) return true;
+                if (band.get("columns") instanceof List<?> cols) for (Object c : cols) {
+                    if (!(c instanceof Map<?, ?> col)) continue;
+                    if (fillOf(col.get("background")) != null) return true;
+                    if (col.get("row_backgrounds") instanceof List<?> rb) for (Object r : rb) if (fillOf(r) != null) return true;
+                }
+            }
+        }
+        for (Object v : m.values()) if ((v instanceof Map<?, ?> || v instanceof List<?>) && hasSectionFill(v)) return true;
+        return false;
+    }
+
+    /**
+     * A canvas's section backgrounds, as boxes filling each section whole, in drawing order: every band's (only with two
+     * bands or more), then every column's ({@code background}), then every row's ({@code row_backgrounds}, a list parallel
+     * to {@code rows}, null or "" for none): a row's is drawn over its column's, a column's over its band's, and all of
+     * them under the dividers and the items. A colour is a theme colour name or "#rrggbb[aa]"; the mode colours tint them
+     * as the layout's background ({@code background_tint}). The sections are cut as {@link #sectionLines} cuts them.
+     */
+    static List<Item> sectionFills(Object o, long width, long height, String where) {
+        if (!(o instanceof Map<?, ?> sections) || width <= 0 || height <= 0) return List.of();
+        List<Map<?, ?>> bands = new ArrayList<>();
+        if (sections.get("bands") instanceof List<?> list && !list.isEmpty()) {
+            for (Object band : list) bands.add(band instanceof Map<?, ?> m ? m : Map.of());
+        } else if (sections.get("columns") instanceof List<?> cols && !cols.isEmpty()) {
+            bands.add(sections);
+        } else {
+            return List.of();
+        }
+        int nb = bands.size();
+        double[] bw = new double[nb];
+        Long[] bp = new Long[nb];
+        for (int k = 0; k < nb; k++) {
+            bw[k] = nb == 1 ? 1 : weightOf(bands.get(k).get("size"));
+            bp[k] = nb == 1 ? null : pinOf(bands.get(k).get("pin"));
+        }
+        long[] tops = starts(lengths(bw, bp, height));
+        List<Item> bandFills = new ArrayList<>(), colFills = new ArrayList<>(), rowFills = new ArrayList<>();
+        for (int k = 0; k < nb; k++) {
+            long top = tops[k], tall = tops[k + 1] - tops[k];
+            if (tall <= 0) continue;
+            String bf = nb > 1 ? fillOf(bands.get(k).get("background")) : null;
+            if (bf != null) bandFills.add(fill(bf, 0, top, width, tall, where));
+            List<?> cols = bands.get(k).get("columns") instanceof List<?> l && !l.isEmpty() ? l : List.of(Map.of());
+            int n = cols.size();
+            double[] weights = new double[n];
+            Long[] pins = new Long[n];
+            for (int i = 0; i < n; i++) {
+                Map<?, ?> c = cols.get(i) instanceof Map<?, ?> m ? m : Map.of();
+                weights[i] = weightOf(c.get("size"));
+                pins[i] = pinOf(c.get("pin"));
+            }
+            long[] xs = starts(lengths(weights, pins, width));
+            for (int i = 0; i < n; i++) {
+                Map<?, ?> c = cols.get(i) instanceof Map<?, ?> m ? m : Map.of();
+                long x = xs[i], w = xs[i + 1] - xs[i];
+                if (w <= 0) continue;
+                String cf = fillOf(c.get("background"));
+                if (cf != null) colFills.add(fill(cf, x, top, w, tall, where));
+                if (!(c.get("row_backgrounds") instanceof List<?> rb) || rb.isEmpty()) continue;
+                List<?> rows = c.get("rows") instanceof List<?> r && !r.isEmpty() ? r : List.of(1.0);
+                double[] rw = new double[rows.size()];
+                Long[] rp = new Long[rows.size()];
+                List<?> rowPins = c.get("pins") instanceof List<?> l ? l : List.of();
+                for (int j = 0; j < rw.length; j++) {
+                    rw[j] = weightOf(rows.get(j));
+                    rp[j] = j < rowPins.size() ? pinOf(rowPins.get(j)) : null;
+                }
+                long[] ys = starts(lengths(rw, rp, tall));
+                for (int j = 0; j < rw.length && j < rb.size(); j++) {
+                    String rf = fillOf(rb.get(j));
+                    if (rf != null && ys[j + 1] > ys[j]) rowFills.add(fill(rf, x, top + ys[j], w, ys[j + 1] - ys[j], where));
+                }
+            }
+        }
+        List<Item> out = new ArrayList<>(bandFills);
+        out.addAll(colFills);
+        out.addAll(rowFills);
+        return out;
+    }
+
+    /** A section's background: a box of {@code colour} at (x, y), w by h. */
+    private static Item fill(String colour, long x, long y, long w, long h, String where) {
+        Map<String, Object> m = new java.util.HashMap<>();
+        m.put("box", true);
+        m.put("width", (double) w);
+        m.put("height", (double) h);
+        return shape("box", m, colour, where + ".sections", true).at(x, y);
+    }
+
+    /** A divider line, 1 unit thick, at (x, y), {@code length} long. */
+    private static Item line(String direction, long x, long y, long length, String where) {
+        Map<String, Object> m = new java.util.HashMap<>();
+        m.put("line", direction);
+        m.put(direction.equals("vertical") ? "height" : "width", (double) Math.max(1, length));
+        return shape("line", m, "", where + ".sections").at(x, y);
+    }
+
+    private static double weightOf(Object v) {
+        return v instanceof Double d && d > 0 ? d : 1;
+    }
+
+    private static Long pinOf(Object v) {
+        return v instanceof Double d && d >= 1 ? Math.round(d) : null;
+    }
+
+    /** Where each part starts, and the end: [0, ..., length]. */
+    private static long[] starts(long[] sizes) {
+        long[] out = new long[sizes.length + 1];
+        for (int i = 0; i < sizes.length; i++) out[i + 1] = out[i] + sizes[i];
+        return out;
+    }
+
+    /** {@code length} cut by {@code weights}: whole units, the running sum over the total, halves up; the last to the end. */
+    private static long[] cuts(double[] weights, long length) {
+        double total = 0, sum = 0;
+        for (double w : weights) total += w;
+        long[] sizes = new long[weights.length];
+        long last = 0;
+        for (int i = 0; i < weights.length; i++) {
+            sum += weights[i];
+            long at = i == weights.length - 1 ? length : (long) Math.floor(length * sum / total + 0.5);
+            sizes[i] = at - last;
+            last = at;
+        }
+        return sizes;
+    }
+
+    /**
+     * The sizes of a line of sections sharing {@code length}: a pinned one its pin, the others the rest by weight;
+     * all pinned, the last takes what is left; pins longer than the length, the plain split by weight (as the
+     * builder falls back).
+     */
+    private static long[] lengths(double[] weights, Long[] pins, long length) {
+        int n = weights.length;
+        long[] sizes = new long[n];
+        long rest = length;
+        List<Integer> free = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            if (pins[i] != null) { sizes[i] = pins[i]; rest -= pins[i]; }
+            else free.add(i);
+        }
+        if (rest < 0) return cuts(weights, length);
+        if (free.isEmpty()) {
+            sizes[n - 1] += rest;
+            return sizes;
+        }
+        double[] fw = new double[free.size()];
+        for (int k = 0; k < fw.length; k++) fw[k] = weights[free.get(k)];
+        long[] shared = cuts(fw, rest);
+        for (int k = 0; k < fw.length; k++) sizes[free.get(k)] = shared[k];
+        return sizes;
+    }
+
+    /** A position on a canvas in layout units: required; outside the canvas is a warning ({@link #outside}). */
+    private static long position(Object o, String what) {
+        if (o == null) throw new IllegalArgumentException(what + " is missing (an item on a canvas needs x and y)");
+        long n = Math.round(number(o, what));
+        if (n < -2000 || n > 2000) throw new IllegalArgumentException(what + " must be between -2000 and 2000");
+        return n;
     }
 
     /**
@@ -624,7 +1371,22 @@ final class Layouts {
             throw new IllegalArgumentException(where + " must be \"percent\", \"plugin\" or an object");
         }
         Map<String, Object> m = map(o, where);
-        if (m.containsKey("map")) return new Format("map", 0, 1, 0, "", choices(m.get("map"), where + ".map"));
+        String prefix = optString(m.get("prefix"), where + ".prefix"), suffix = optString(m.get("suffix"), where + ".suffix");
+        boolean curved = m.containsKey("curve") || m.containsKey("points");
+        if (m.containsKey("text")) { // {"text": "plugin", "prefix", "suffix"}: the plug-in's own text, with them around it
+            if (!"plugin".equals(m.get("text"))) throw new IllegalArgumentException(where + ".text must be \"plugin\"");
+            for (String k : m.keySet())
+                if (!k.equals("text") && !k.equals("prefix") && !k.equals("suffix"))
+                    throw new IllegalArgumentException(where + ": the plug-in's text takes only prefix and suffix, not " + k);
+            return new Format("", 0, 1, 0, "", List.of(), prefix, suffix, null);
+        }
+        if (m.containsKey("prefix") || m.containsKey("suffix"))
+            throw new IllegalArgumentException(where + ": prefix and suffix go with \"text\": \"plugin\"");
+        if (m.containsKey("map")) {
+            if (curved) throw new IllegalArgumentException(where + ": a map takes no curve or points");
+            return new Format("map", 0, 1, 0, "", choices(m.get("map"), where + ".map"));
+        }
+        if (m.containsKey("curve") && !m.containsKey("range")) throw new IllegalArgumentException(where + ".curve needs a range");
         double lo = 0, hi = 1;
         if (m.containsKey("range")) {
             List<Object> r = list(m.get("range"), where + ".range");
@@ -634,7 +1396,21 @@ final class Layouts {
         }
         int decimals = m.get("decimals") == null ? 0 : (int) Math.round(number(m.get("decimals"), where + ".decimals"));
         if (decimals < 0 || decimals > 6) throw new IllegalArgumentException(where + ".decimals must be 0 to 6");
-        return new Format("range", lo, hi, decimals, optString(m.get("unit"), where + ".unit"), List.of());
+        String unit = optString(m.get("unit"), where + ".unit");
+        ValueMap scale = null;
+        if (curved) { // the same curves as a control's "values": its ValueMap, from lo..hi (or the points)
+            Map<String, Object> v = new java.util.HashMap<>();
+            if (m.containsKey("points")) v.put("points", m.get("points"));
+            else {
+                v.put("min", lo);
+                v.put("max", hi);
+                v.put("curve", m.get("curve"));
+            }
+            scale = ValueMap.parse(v, where);
+            lo = scale.min;
+            hi = scale.max;
+        }
+        return new Format("range", lo, hi, decimals, unit, List.of(), "", "", scale);
     }
 
     /** [["name", value], ...] or [[value, "name"], ...]: values normalised 0..1. */

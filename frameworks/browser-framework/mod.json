@@ -4,9 +4,9 @@
     "id": "browser-framework",
     "name": "Framework: Browser",
     "area": "Framework",
-    "version": "0.4.0-dev.1",
+    "version": "1.0.0",
     "author": "shaboogen",
-    "description": "Lets mods change Bitwig's browsers: hide their parts, add file kinds, and offer browser views of their own. Settings > Mods has the choice of view once a mod offers one",
+    "description": "Lets mods change Bitwig's browsers: hide their parts, add file kinds, and offer browser views of their own. Settings > Mods has options to hide the side browser's parts, and the choice of view once a mod offers one",
     "documentation": "readme"
   },
   "built_against": {
@@ -15,6 +15,8 @@
     "architecture": "x64"
   },
   "requires": [
+    { "id": "action-menu-composition-framework", "min_version": "0.10.0-dev.2" },
+    { "id": "panel-management-framework", "min_version": "0.3.0-dev.9" },
     { "id": "preferences-composition-framework", "min_version": "1.0.0" }
   ],
   "resources": {
@@ -29,6 +31,12 @@
       "id": "preferences",
       "consumer": "preferences-composition-framework",
       "descriptor": "preferences.properties",
+      "jar": "helper.jar"
+    },
+    {
+      "id": "actions",
+      "consumer": "action-menu-composition-framework",
+      "descriptor": "actions.properties",
       "jar": "helper.jar"
     }
   ]

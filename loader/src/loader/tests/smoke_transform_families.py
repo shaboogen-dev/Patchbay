@@ -1,9 +1,11 @@
+"""Four transform families (ADD_METHOD, INSERT_BEFORE_FINAL_RETURN, REPLACE_INVOKE, WRAP_OBJECT_RETURN) on a synthetic jar.
+Runs JavaPreparer on a temporary install with config/portable; run from a release folder (loader/tests/)."""
 from pathlib import Path
-import tempfile,shutil,subprocess,hashlib,json,os
-S=Path(__file__).resolve().parents[2];T=Path(tempfile.mkdtemp(prefix='bml-java-transform-'))
-B=T/'BML';shutil.copytree(S,B,ignore=shutil.ignore_patterns('build','mod-runtime','tests'))
-shutil.rmtree(B/'mods',ignore_errors=True);(B/'mods').mkdir()
-bit=T/'Bitwig';bin=bit/'bin';bin.mkdir(parents=True);(bit/'jre/bin').mkdir(parents=True);(bit/'jre/bin/java').symlink_to(shutil.which('java'))
+import tempfile,shutil,subprocess,json,os
+from smoke_java_preparer import ENV,install,bitwig,builds
+T=Path(tempfile.mkdtemp(prefix='bml-java-transform-'))
+B,_,_=install(T)
+bin=bitwig(T)
 src=T/'src';(src/'com/example').mkdir(parents=True)
 (src/'com/example/Foo.java').write_text('''package com.example;
 public class Foo {
@@ -16,8 +18,7 @@ public Object getObject(){return "original";}
 (src/'com/example/Child.java').write_text('package com.example; public class Child extends Parent {}')
 classes=T/'classes';classes.mkdir();subprocess.run(['javac','-d',classes,*map(str,(src/'com/example').glob('*.java'))],check=True)
 subprocess.run(['jar','cf',bin/'bitwig.jar','-C',classes,'.'],check=True)
-sha=hashlib.sha256((bin/'bitwig.jar').read_bytes()).hexdigest()
-b=Path(B/'loader/compatibility/builds.json');data=json.loads(b.read_text());data['builds'][next(i for i,b in enumerate(data['builds']) if b['build_key']=='windows-6.1.3')]['bitwig_jar_sha256']=sha;b.write_text(json.dumps(data))
+builds(B/'loader',bin/'bitwig.jar')
 mod=B/'mods/other';mod.mkdir(parents=True)
 helper=T/'helper/demo';helper.mkdir(parents=True)
 (helper/'Bridge.java').write_text('''package demo; public class Bridge {
@@ -46,8 +47,8 @@ manifest={'manifest_version':2,'mod':{'id':'other','name':'Other','version':'1.0
  {'id':'add','target':'child','transform':'ADD_METHOD','method':{'from_target':'inherited'},'body':{'template':'CALL_SUPER_THEN_STATIC'},'bridge':{'method':'onAdd','descriptor':'()V','args':[]}}
  ],'trace_targets':[]}
 (mod/'mod.json').write_text(json.dumps(manifest))
-cmd=['java','-cp',B/'loader/app/bml-control.jar','dev.bitwigre.bml.JavaPreparer','--loader-root',B/'loader','--bitwig-bin',bin,'--mods-root',B/'mods']
-p=subprocess.run(list(map(str,cmd)),env={**os.environ,'BML_DEBUG_VERBOSE':'1'},text=True,capture_output=True)
+cmd=['java','-cp',B/'loader/app/patchbay.jar','patchbay.loader.JavaPreparer','--loader-root',B/'loader','--bitwig-bin',bin,'--mods-root',B/'mods']
+p=subprocess.run(list(map(str,cmd)),env={**ENV,'PATCHBAY_PREPARE_FRESH':'1','PATCHBAY_DEBUG_VERBOSE':'1'},text=True,capture_output=True)
 if p.returncode: raise AssertionError(f'Java preparation failed: {p.stdout}\n{p.stderr}')
 assert 'mods=1 transforms=4 replacement_classes=2' in p.stdout
 assert 'DEEP_VERIFY_OK' in (B/'loader/mod-runtime/transform-report.txt').read_text()

@@ -12,12 +12,12 @@ public final class Section {
         this.id = id;
     }
 
-    /** The section with this ID, e.g. {@code Section.of("recording/pre-roll")}. */
+    /** The section with this ID, e.g. {@code Section.of("recording/pre-roll")}. A section on {@code patchbay/} is on the Patchbay page, {@code mods/}. */
     public static Section of(String sectionId) {
         int slash = sectionId == null ? -1 : sectionId.indexOf('/');
         if (slash < 1 || slash == sectionId.length() - 1 || sectionId.indexOf('/', slash + 1) >= 0)
             throw new IllegalArgumentException("a section ID is <page>/<section>: " + sectionId);
-        return new Section(sectionId);
+        return new Section(Page.of(sectionId.substring(0, slash)).id() + sectionId.substring(slash));
     }
 
     public String id() {

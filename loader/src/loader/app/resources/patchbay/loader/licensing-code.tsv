@@ -1,0 +1,10 @@
+# What Patchbay refuses a mod to reference (LicensingCode). Not names: the SHA-256 of a class's internal name
+# in a Bitwig build (C), or of a package's internal name in any build (P). Followed through the installed map.
+P	*	0409667957a4d7a0c8fec0e8ec739547ea4f725ec8c29a17d1b8a0da0d754439
+C	windows-6.1.4	4c88bfffef1d456e85f2f7a93bfef70b2e055bdbedeb255ee907846b90e95857
+C	windows-6.1.4	fbb0b8a4f8432cbff60d9b7298767e0dec83bb0d75700674c40ffeb475f008e5
+C	windows-6.1.4	004d652203c89dd28ec173870c5831ce4c6e5ed5eb347b84ddc0d5fb865e2e86
+C	windows-6.1.4	fa0ccea1e4b54743bfb2c6ed84b7f88679443c22a94d1f12e9efb53d4665ec8d
+C	windows-6.1.4	74caae13876d908848b9cb02b7512e8c6e0ca98bb616dc785f9f3df76b2d5e09
+C	windows-6.1.4	675275c40dd78df1d7997e47a749542b8915f329659c9c651c4f6e2a35755225
+C	windows-6.1.4	bf89c2eb19a71b812e51d00d4da5c7e706c6b5d7dc2f162f55ba3576d5d40915

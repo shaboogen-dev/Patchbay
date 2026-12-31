@@ -5,8 +5,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import bitwig.obf.dAa; // a push button
 import bitwig.obf.dAd; // a button
+import bitwig.obf.egS; // a push button's style
 import bitwig.obf.egY; // a button style
+import bitwig.obf.ekE; // a widget style, as a push button takes it
 import bitwig.obf.dWb; // a vertical or horizontal group of widgets
 import bitwig.obf.dWh; // Bitwig's line widget (separators)
 import bitwig.obf.dnF; // a padding around a widget (can fill its background)
@@ -20,6 +23,7 @@ import bml.api.At;
 import bml.api.Hook;
 import bml.api.This;
 import com.bitwig.flt.widget.core.device.OFG; // Bitwig's body for a plug-in device
+import com.bitwig.graphics.SYo; // Bitwig's drawing surface
 
 /**
  * Where the framework hooks into Bitwig. A loaded plug-in's body ({@code OFG.Hnt}) has a toolbar
@@ -35,10 +39,10 @@ import com.bitwig.flt.widget.core.device.OFG; // Bitwig's body for a plug-in dev
  * the sidechain and outputs buttons, the search field, the container button ("plugin.show_hide_postfx",
  * the plug-in's own FX container), then the row to the body. Each piece but the container button can be
  * left out by the layout; without the search field a filler keeps the container button at the right.
- * With {@code "toolbar": false} the row is left out and the container button moves to the panel's title
+ * With {@code "toolbar": false} the row is left out and the container button moves to the shell's title
  * line. The container button is never removed: it is key to Bitwig.</li>
  * </ul>
- * The toolbar follows the layout only when the layout's panel was built for this body (Bitwig builds the
+ * The toolbar follows the layout only when the layout's shell was built for this body (Bitwig builds the
  * Parameters page before its toolbar); otherwise the toolbar stays Bitwig's, whole.
  * Bitwig's other tabs and its missing, loading and crashed states are untouched.
  */
@@ -49,11 +53,11 @@ public final class PanelHooks {
     private PanelHooks() {
     }
 
-    /** A layout's panel built for a plug-in, and where its container button goes (null: in the toolbar row). */
+    /** A layout's shell built for a plug-in, and where its container button goes (null: in the toolbar row). */
     private static final class Built {
         final Layouts.Layout layout;
         final dWb container;
-        final ModeColours modes; // the panel's mode colours, or null
+        final ModeColours modes; // the shell's mode colours, or null
         boolean containerMoved;
 
         Built(Layouts.Layout layout, dWb container, ModeColours modes) {
@@ -76,6 +80,27 @@ public final class PanelHooks {
     private static final Map<zcJ, Built> BUILT = new WeakHashMap<>();
 
     /**
+     * The page each plug-in's layout shows, shared by its shell (chooser, page buttons) and its toolbar's page pieces,
+     * whichever Bitwig builds first: the toolbar is built with the body, the shell when its page shows (with the
+     * body, or later). A new body starts on the first page; a shell built again for the same body (back from
+     * another page) keeps the page.
+     */
+    private static final Map<zcJ, PageValue> PAGES = new WeakHashMap<>();
+
+    /** The page value for {@code contents}' layout: the one there is while its page names are the same, else a new one. */
+    static PageValue pages(zcJ contents, Layouts.Layout layout) {
+        List<String> names = layout.pages().stream().map(Layouts.Page::name).toList();
+        synchronized (PAGES) {
+            PageValue v = PAGES.get(contents);
+            if (v == null || !v.names().equals(names)) {
+                v = new PageValue(names);
+                PAGES.put(contents, v);
+            }
+            return v;
+        }
+    }
+
+    /**
      * The toolbar buttons kept for the right-hand bar of the body being built on this thread, by part
      * ("parameters" for a Parameters tab kept by the Parameters-tab rule, "pages", "sidechain", "outputs",
      * "container"), in Bitwig's order; assembled in the layout's order when Bitwig adds the pages.
@@ -84,7 +109,7 @@ public final class PanelHooks {
 
     /**
      * The layout when it puts the toolbar's buttons in a bar on the right. Unlike the top row, the bar
-     * follows the layout even when its panel wasn't built (a body opened on another page): every button
+     * follows the layout even when its shell wasn't built (a body opened on another page): every button
      * stays reachable in the bar, beside whatever page shows.
      */
     private static Layouts.Layout barLayout() {
@@ -110,9 +135,23 @@ public final class PanelHooks {
             egY style = themed.jl_().znC().cfM(bar.style()); // the theme's button styles, by name
             if (style == null) Panels.report("bar-style:" + bar.style(), layout.source() + ": unknown button style '" + bar.style() + "'; Bitwig's used", null);
             else b.cfM((bitwig.obf.elA) style);
+        } else if (button instanceof dAa p && !bar.style().isEmpty()) { // the page arrows: a push button style to match
+            egS style = pushStyle(themed, bar.style());
+            if (style == null) Panels.report("bar-push-style:" + bar.style(), layout.source() + ": no push button style for '" + bar.style() + "'; Bitwig's used for the page arrows", null);
+            else p.cfM((ekE) style);
         }
         button.a_(FreeSize.exactly(bar.size()));
         button.MRY(FreeSize.exactly(bar.size()));
+    }
+
+    /**
+     * The theme's push button style for a bar style: the same name, else that name with " button" (Bitwig names its
+     * borderless toggle style "Borderless" and its borderless push button style "Borderless button").
+     */
+    private static egS pushStyle(dve themed, String name) {
+        var styles = themed.jl_().ZCF(); // the theme's push button styles, by name
+        egS style = styles.cfM(name);
+        return style != null ? style : styles.cfM(name + " button");
     }
 
     /**
@@ -138,6 +177,12 @@ public final class PanelHooks {
             order.add(0, "layout");
             Panels.report("bar-layout:" + layout.source(), layout.source() + ": toolbar.order leaves out the Layout button while other pages can show; it goes first", null);
         }
+        zcJ contents = BUILDING.get();
+        PageValue pages = bar.pagePieces().isEmpty() || contents == null ? null : pages(contents, layout); // with the shell's, whenever it is built
+        boolean pagePieces = pages != null;
+        if (pagePieces) Panels.report("bar-pages:" + layout.source(), layout.source() + ": page pieces " + bar.pagePieces() + " in the right-hand bar ("
+                + layout.pages().size() + (layout.pages().size() == 1 ? " page)" : " pages)"), null);
+        if (pagePieces && !order.contains("page_pieces")) order.add(order.indexOf("layout") + 1, "page_pieces"); // after the Layout button (or first)
         ViewModes view = bar.list() ? ViewModes.of(BODY.get()) : null;
         boolean spacers = order.contains("spacer");
         if (!spacers && !bar.align().equals("top")) box.cfM(Filler.create(), 1f); // center, bottom: room above
@@ -145,11 +190,17 @@ public final class PanelHooks {
             switch (entry) {
                 case "spacer" -> box.cfM(Filler.create(), 1f);
                 case "layout" -> {
-                    if (view != null) box.HL(mode(themed, layout, view.layout(), LAYOUT_ICON, "Layout")); // Layout mode: the panel
+                    if (view != null) box.HL(mode(themed, layout, view.layout(), LAYOUT_ICON, "Layout")); // Layout mode: the shell
                     else for (dve b : parts.getOrDefault("layout", List.of())) box.HL(b); // Bitwig's Parameters tab
                 }
                 case "list" -> {
                     if (view != null) box.HL(mode(themed, layout, view.list(), LIST_ICON, "Parameter list")); // List mode: Bitwig's list and search
+                }
+                case "page_pieces" -> {
+                    if (pagePieces) for (dve b : barPagePieces(pages, layout)) {
+                        style(themed, layout, b);
+                        box.HL(b);
+                    }
                 }
                 default -> {
                     for (dve b : parts.getOrDefault(entry, List.of())) box.HL(b);
@@ -170,6 +221,48 @@ public final class PanelHooks {
         return padded;
     }
 
+    /**
+     * The bar's page pieces, one button each: the previous and next arrows, and a numbered button per page (its
+     * name as the tooltip). The page menu is for the top row only.
+     */
+    private static List<dve> barPagePieces(PageValue pages, Layouts.Layout layout) {
+        List<dve> out = new java.util.ArrayList<>();
+        List<Layouts.Page> all = layout.pages();
+        for (String piece : layout.bar().pagePieces()) {
+            switch (piece) {
+                case "previous" -> out.add(PageButtons.step(pages, -1, "", "", layout.wrap()));
+                case "next" -> out.add(PageButtons.step(pages, 1, "", "", layout.wrap()));
+                case "tabs" -> {
+                    for (int i = 0; i < all.size(); i++)
+                        out.add(PageButtons.page(pages, i, String.valueOf(i + 1), "", all.get(i).name()));
+                }
+                default -> { } // the menu: refused for a right-hand bar when the layout is read
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The top row's page pieces ({@code page_pieces}), as one group after Bitwig's buttons, where the search field
+     * goes: only for a layout's shell that is built, and not with a right-hand bar.
+     */
+    private static void rowPagePieces(dWb toolbar) {
+        try {
+            Built b = built();
+            zcJ contents = BUILDING.get();
+            if (b == null || contents == null || b.layout.bar().right() || b.layout.bar().pagePieces().isEmpty()) return;
+            PageValue pages = pages(contents, b.layout);
+            List<String> names = b.layout.pages().stream().map(Layouts.Page::name).toList();
+            dWb group = dWb.ELS(); // horizontal
+            group.TMF((int) Panels.TAB_GAP);
+            group.UNj(0.5f); // centred on the row
+            for (String piece : b.layout.bar().pagePieces()) group.HL(PageButtons.piece(pages, names, piece, false, Panels.TAB_GAP, b.layout.wrap()));
+            toolbar.HL(group);
+        } catch (Throwable t) {
+            Panels.report("toolbar-page-pieces", "adding the toolbar's page pieces failed", t);
+        }
+    }
+
     /** A mode button of the bar: Bitwig's toggle button on a mode, with one of Bitwig's icons, in the bar's style. */
     private static dve mode(dve themed, Layouts.Layout layout, bitwig.obf.AQw value, String icon, String tooltip) {
         dAd button = dAd.MRY(value); // Bitwig's toggle button, lit while the mode shows
@@ -179,14 +272,21 @@ public final class PanelHooks {
         return button;
     }
 
-    /** A layout's panel was built for {@code contents} (from the Parameters page, before the toolbar). */
+    /** A layout's shell was built for {@code contents} (from the Parameters page, before the toolbar). */
     static void panelBuilt(zcJ contents, Layouts.Layout layout, dWb container, ModeColours modes) {
         synchronized (BUILT) {
             BUILT.put(contents, new Built(layout, container, modes));
         }
     }
 
-    /** The panel built for the body being built on this thread, or null. */
+    /** No layout's shell is built for {@code contents} now (Bitwig's own page, or a body about to be built again). */
+    static void forget(zcJ contents) {
+        synchronized (BUILT) {
+            BUILT.remove(contents);
+        }
+    }
+
+    /** The shell built for the body being built on this thread, or null. */
     private static Built built() {
         zcJ contents = BUILDING.get();
         if (contents == null) return null;
@@ -195,7 +295,7 @@ public final class PanelHooks {
         }
     }
 
-    /** Adds a toolbar piece unless the built panel's layout leaves it out. */
+    /** Adds a toolbar piece unless the built shell's layout leaves it out. */
     private static void piece(dWb toolbar, dve child, String part) {
         try {
             Layouts.Layout right = child instanceof dAd ? barLayout() : null;
@@ -264,7 +364,7 @@ public final class PanelHooks {
             Plugin plugin = Plugin.of(contents);
             return plugin == null ? page : Panels.parametersPage(body, plugin, page);
         } catch (Throwable t) {
-            Panels.report("hook", "plug-in panel failed; showing Bitwig's panel", t);
+            Panels.report("hook", "plug-in shell failed; showing Bitwig's panel", t);
             return page;
         }
     }
@@ -273,7 +373,26 @@ public final class PanelHooks {
     public static void loadedBodyStarts(@This OFG body, @Arg(0) zcJ contents) {
         BUILDING.set(contents);
         BODY.set(body);
+        synchronized (PAGES) {
+            PAGES.remove(contents); // a new body: the first page
+        }
         PARTS.remove();
+    }
+
+    /**
+     * A padding widget has painted its background: for a plug-in body with a custom shell, then its page's section
+     * backgrounds, out to the body's edge where they touch the layout's (SectionEdges; only the body reaches its 4 px
+     * edge). Every other padding widget returns at once.
+     */
+    @Hook(id = "body-section-backgrounds", target = dnF.class, method = "a_(Lcom/bitwig/graphics/SYo;)V", at = At.BEFORE_RETURN,
+          allReturns = true) // the widget and the surface it was called with
+    public static void bodyBackground(@This dnF widget, @Arg(0) SYo g) {
+        if (!(widget instanceof OFG body)) return;
+        try {
+            SectionEdges.paint(body, g);
+        } catch (Throwable t) {
+            Panels.report("section-backgrounds", "painting the section backgrounds failed", t);
+        }
     }
 
     /** Bitwig has applied the search text to its list: the layout's page or Bitwig's list shows. */
@@ -294,6 +413,7 @@ public final class PanelHooks {
     @Hook(id = "toolbar-search-field", target = OFG.class, method = "Hnt(LzcJ;)Ldve;", at = At.REPLACE_CALL,
           callOwner = dWb.class, call = "HL(Ldve;)V", occurrence = 5)
     public static void toolbarAdds(dWb toolbar, dve child) {
+        rowPagePieces(toolbar); // the layout's page pieces, before the search field (or its filler)
         try {
             Layouts.Layout right = child instanceof ecz ? barLayout() : null;
             if (right != null) { // a right-hand bar: the search field only for its List mode, above the pages
@@ -316,7 +436,7 @@ public final class PanelHooks {
 
     /**
      * The sixth addition is the container button (the plug-in's FX container): never left out. Without a
-     * toolbar row it goes to the panel's title line instead.
+     * toolbar row it goes to the shell's title line instead.
      */
     @Hook(id = "toolbar-container", target = OFG.class, method = "Hnt(LzcJ;)Ldve;", at = At.REPLACE_CALL,
           callOwner = dWb.class, call = "HL(Ldve;)V", occurrence = 6)
@@ -330,7 +450,7 @@ public final class PanelHooks {
             }
             Built b = built();
             if (b != null && b.container != null && child instanceof dAd) {
-                b.container.HL(child); // at the right end of the panel's title line
+                b.container.HL(child); // at the right end of the shell's title line
                 b.containerMoved = true;
                 return;
             }
@@ -342,7 +462,7 @@ public final class PanelHooks {
 
     /**
      * The seventh addition puts the toolbar row into the body (the eighth adds the page switcher under it):
-     * left out when the layout says {@code "toolbar": false} and the container button has moved to the panel.
+     * left out when the layout says {@code "toolbar": false} and the container button has moved to the shell.
      */
     @Hook(id = "toolbar-row", target = OFG.class, method = "Hnt(LzcJ;)Ldve;", at = At.REPLACE_CALL,
           callOwner = dWb.class, call = "HL(Ldve;)V", occurrence = 7)
@@ -358,7 +478,7 @@ public final class PanelHooks {
     }
 
     /**
-     * The eighth addition puts the page switcher (the panel, or Bitwig's other pages) into the body: with a
+     * The eighth addition puts the page switcher (the shell, or Bitwig's other pages) into the body: with a
      * right-hand bar, the switcher and the bar side by side, the bar as tall as the body.
      */
     @Hook(id = "body-pages", target = OFG.class, method = "Hnt(LzcJ;)Ldve;", at = At.REPLACE_CALL,

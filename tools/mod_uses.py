@@ -6,6 +6,8 @@
                                                               list what the pack can't translate
                                                               (the build picks the remap when
                                                               the pack holds several)
+  python tools/mod_uses.py strings <helper.jar> <bitwig.jar>  list string constants that name a
+                                                              Bitwig class (reflection strings)
 
 A build is "<version>" for Windows or "<platform>-<version>" (macos, linux), e.g. macos-6.1.3, as
 the tools name builds; a pack's own key ("windows-6.1.4") works too.
@@ -21,6 +23,11 @@ each Bitwig class in a descriptor. A field's name is the mod's own, so it has no
   F  <owner as referenced>  <name>  <desc>  <declaring class, or - when the JDK declares it>
   M  <owner as referenced>  <name>  <desc>  <declaring class, or - when the JDK declares it>
 
+A row that only classes marked @ForVersions use (the manifest's version_specific.classes, all with the
+same range) has one more column, the versions it is needed on: "from=6.1", "before=6.1" or
+"from=6.0.11;before=6.1". `check` leaves such a row out for a pack made for another version, as the
+loader (0.36.0-dev.30 or later) does.
+
 The declaring class is found in JVM resolution order (the class, its superclasses, then its
 superinterfaces), which is what the pack must hold a row for; the loader translates the
 referenced owner through its C row and the hierarchy.
@@ -31,6 +38,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "jvm"))
 import classfile as cf  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workspace as ws  # noqa: E402
 
 DESC_CLASS = re.compile(r"L([^;]+);")
 # java/lang/Object's methods a reference may name (a Bitwig interface declaring one doesn't take it from Object)
@@ -79,6 +88,150 @@ def pool_refs(data: bytes):
     classes |= {x for x in [c.super, *c.interfaces] if x}
     descs |= {d for _, d in c.fields} | {d for _, d in c.methods}
     return c.name, classes, members, descs
+
+
+def lambda_sites(data: bytes) -> list[tuple[str, str, str, list[str], list[str]]]:
+    """Lambdas and method references in one class file: each invokedynamic whose bootstrap is
+    LambdaMetafactory.metafactory or altMetafactory, as (functional interface, method name, erased method
+    type, bridge types, marker interfaces). The generated class implements the interface's method under the
+    call site's name, which no Methodref carries: uses.tsv doesn't list it, and only loaders from 0.37.0-dev.55
+    translate it (build_mod.py checks it against the map packs)."""
+    n = struct.unpack_from(">H", data, 8)[0]
+    pool, tags = [None] * n, [0] * n
+    p, i = 10, 1
+    while i < n:
+        t = data[p]; tags[i] = t
+        if t == 1:
+            ln = struct.unpack_from(">H", data, p + 1)[0]
+            pool[i] = data[p + 3:p + 3 + ln].decode("utf-8", errors="surrogateescape"); p += 3 + ln
+        elif t in (7, 8, 16, 19, 20):
+            pool[i] = struct.unpack_from(">H", data, p + 1)[0]; p += 3
+        elif t in (9, 10, 11, 12, 17, 18):
+            pool[i] = struct.unpack_from(">HH", data, p + 1); p += 5
+        elif t in (3, 4):
+            pool[i] = struct.unpack_from(">i", data, p + 1)[0]; p += 5
+        elif t in (5, 6):
+            p += 9; i += 1
+        elif t == 15:
+            pool[i] = struct.unpack_from(">BH", data, p + 1); p += 4
+        else:
+            raise ValueError(f"constant tag {t}")
+        i += 1
+    if 18 not in tags:
+        return []
+
+    def u2(at):
+        return struct.unpack_from(">H", data, at)[0]
+
+    def skip_members(at):
+        count = u2(at); at += 2
+        for _ in range(count):
+            attrs = u2(at + 6); at += 8
+            for _ in range(attrs):
+                at += 6 + struct.unpack_from(">I", data, at + 2)[0]
+        return at
+
+    p += 6
+    p += 2 + 2 * u2(p)          # interfaces
+    p = skip_members(p)         # fields
+    p = skip_members(p)         # methods
+    bootstraps = []
+    attrs = u2(p); p += 2
+    for _ in range(attrs):
+        name, ln = pool[u2(p)], struct.unpack_from(">I", data, p + 2)[0]
+        if name == "BootstrapMethods":
+            q = p + 6
+            count = u2(q); q += 2
+            for _ in range(count):
+                handle, argc = u2(q), u2(q + 2); q += 4
+                bootstraps.append((handle, [u2(q + 2 * k) for k in range(argc)])); q += 2 * argc
+        p += 6 + ln
+    out = []
+    for k in range(1, n):
+        if tags[k] != 18:
+            continue
+        bsm, nt = pool[k]
+        if bsm >= len(bootstraps):
+            continue
+        handle, args = bootstraps[bsm]
+        if tags[handle] != 15 or len(args) < 3:
+            continue
+        ref = pool[handle][1]
+        owner, rnt = pool[ref]
+        factory = pool[pool[rnt][0]]
+        if pool[pool[owner]] != "java/lang/invoke/LambdaMetafactory" or factory not in ("metafactory", "altMetafactory"):
+            continue
+        name, ctype = pool[pool[nt][0]], pool[pool[nt][1]]
+        ret = ctype[ctype.rfind(")") + 1:]
+        if not (ret.startswith("L") and ret.endswith(";")) or tags[args[0]] != 16:
+            continue
+        sam, bridges, markers = pool[pool[args[0]]], [], []
+        if factory == "altMetafactory" and len(args) > 3:
+            j, flags = 4, pool[args[3]]
+            if flags & 2 and j < len(args):
+                c = pool[args[j]]; j += 1
+                markers = [pool[pool[a]] for a in args[j:j + c]]; j += c
+            if flags & 4 and j < len(args):
+                c = pool[args[j]]; j += 1
+                bridges = [pool[pool[a]] for a in args[j:j + c] if tags[a] == 16]
+        out.append((ret[1:-1], name, sam, bridges, markers))
+    return out
+
+
+def lambda_targets(helper: bytes, bitwig_jar: Path) -> list[tuple[str, str, str, str, str]]:
+    """The lambda sites whose interface method a Bitwig class declares, as (class, interface, name, type,
+    declaring Bitwig class). An interface of the mod's own is followed to the Bitwig one it extends."""
+    bw = Bitwig(bitwig_jar)
+    own = {}
+    sites = []
+    with zipfile.ZipFile(io.BytesIO(helper)) as z:
+        for n in sorted(z.namelist()):
+            if n.endswith(".class") and not n.startswith("META-INF/"):
+                data = z.read(n)
+                c = cf.parse(data)
+                own[c.name] = c
+                sites += [(c.name, *s) for s in lambda_sites(data)]
+    out = []
+    for cls, fi, name, sam, bridges, markers in sites:
+        for t in [sam, *bridges]:
+            todo, seen, dec = [fi], set(), None
+            while todo and dec is None:
+                i = todo.pop(0)
+                if i in seen:
+                    continue
+                seen.add(i)
+                if i in own:
+                    if (name, t) in own[i].methods:
+                        continue   # the mod declares it: the loader translates the declaration as an override
+                    todo += own[i].interfaces
+                elif i in bw.names:
+                    d = bw.declaring("M", i, name, t)
+                    dec = d if d not in (None, "-") else None
+            if dec:
+                out.append((cls, fi, name, t, dec))
+        for mk in markers:
+            if mk in bw.names:
+                for t in [sam, *bridges]:
+                    d = bw.declaring("M", mk, name, t)
+                    if d not in (None, "-"):
+                        out.append((cls, mk, name, t, d))
+    return sorted(set(out))
+
+
+def pack_method_names(pack: Path, source: str) -> tuple[dict, str] | None:
+    """(owner, name, type) -> name in the target build, from the pack's remap from `source`; None if it has none."""
+    key = source if source.partition("-")[0] in ("windows", "macos", "linux") else f"windows-{source}"
+    with zipfile.ZipFile(pack) as z:
+        remaps = [x for x in z.namelist() if x.endswith(".tsv.gz") and Path(x).name.startswith(f"{key}__")]
+        if len(remaps) != 1:
+            return None
+        rows = gzip.decompress(z.read(remaps[0])).decode().splitlines()
+    names = {}
+    for r in rows:
+        if r.startswith("M\t"):
+            f = r.split("\t")
+            names[(f[1], f[2], f[3])] = f[5]
+    return names, Path(remaps[0]).name[:-len(".tsv.gz")].split("__", 1)[1]
 
 
 def plain(name: str) -> str | None:
@@ -136,38 +289,70 @@ class Bitwig:
         return "-" if left_jar else None
 
 
-def uses(helper: bytes, bitwig_jar: Path) -> list[str]:
+def range_column(r: dict) -> str:
+    """A manifest range {"from": "6.1", "before": "6.2"} as uses.tsv's last column."""
+    return ";".join(f"{k}={r[k]}" for k in ("from", "before") if r.get(k))
+
+
+def in_range(version: str, column: str) -> bool:
+    """Whether a Bitwig version is in a uses.tsv range column ("from=6.1;before=6.2"), by Patchbay's version
+    rule (workspace.version_key: "from=6.2" includes 6.2-b1)."""
+    bounds = {}
+    for part in column.split(";"):
+        k, _, v = part.partition("=")
+        if k not in ("from", "before"):
+            raise ValueError(f"unreadable uses.tsv range {column!r}")
+        bounds[k] = v
+    return ws.in_version_range(version, bounds.get("from"), bounds.get("before"))
+
+
+def uses(helper: bytes, bitwig_jar: Path, version_classes: dict | None = None) -> list[str]:
+    """uses.tsv rows. version_classes (the manifest's version_specific.classes: dotted class -> range):
+    a row only those classes use, all with one range, gets that range as its last column."""
     bw = Bitwig(bitwig_jar)
-    classes, members, descs, own = set(), set(), set(), set()
+    scoped = {k.replace(".", "/"): range_column(v) for k, v in (version_classes or {}).items()}
+    per_class, own = {}, set()
     with zipfile.ZipFile(io.BytesIO(helper)) as z:
         for n in sorted(z.namelist()):
             if n.endswith(".class") and not n.startswith("META-INF/"):
                 me, c, m, d = pool_refs(z.read(n))
-                own.add(me); classes |= c; members |= m; descs |= d
-    for d in descs:
-        classes |= set(DESC_CLASS.findall(d))
-    rows = set()
-    for c in classes:
-        c = plain(c)
-        if c and c in bw.names and c not in own:
-            rows.add(f"C\t{c}")
-    for kind, owner, name, desc in members:
-        o = plain(owner)
-        if o and o in bw.names:
-            rows.add(f"C\t{o}")
-            if not owner.startswith("["):
-                dec = bw.declaring(kind, o, name, desc)
-                rows.add(f"{kind}\t{o}\t{name}\t{desc}\t{dec or '?'}")
-    return sorted(rows)
+                own.add(me); per_class[me] = (c, m, d)
+    by_row: dict[str, set[str]] = {}
+    for me, (classes, members, descs) in per_class.items():
+        classes = set(classes)
+        for d in descs:
+            classes |= set(DESC_CLASS.findall(d))
+        rows = set()
+        for c in classes:
+            c = plain(c)
+            if c and c in bw.names and c not in own:
+                rows.add(f"C\t{c}")
+        for kind, owner, name, desc in members:
+            o = plain(owner)
+            if o and o in bw.names:
+                rows.add(f"C\t{o}")
+                if not owner.startswith("["):
+                    dec = bw.declaring(kind, o, name, desc)
+                    rows.add(f"{kind}\t{o}\t{name}\t{desc}\t{dec or '?'}")
+        # an inner class of a @ForVersions class is part of it
+        top = next((s for s in scoped if me == s or me.startswith(s + "$")), None)
+        for r in rows:
+            by_row.setdefault(r, set()).add(scoped[top] if top else "")
+    out = []
+    for r, ranges in by_row.items():
+        out.append(f"{r}\t{next(iter(ranges))}" if len(ranges) == 1 and "" not in ranges else r)
+    return sorted(out)
 
 
 def with_fields(rows: list[str], manifest: dict) -> list[str]:
-    """uses.tsv rows plus the classes a manifest's "fields" need translated."""
+    """uses.tsv rows plus the classes a manifest's "fields" need translated (on every version: a row
+    @ForVersions code also uses loses its range)."""
     out, targets = set(rows), manifest.get("targets", {})
     for f in manifest.get("fields", []):
         out.add(f"C\t{targets[f['owner']]['class'].replace('.', '/')}")
         out |= {f"C\t{t}" for t in DESC_CLASS.findall(f["descriptor"]) if not t.startswith("java/")}
-    return sorted(out)
+    plain_rows = {r for r in out if len(r.split("\t")) in (2, 5)}
+    return sorted(r for r in out if len(r.split("\t")) in (2, 5) or "\t".join(r.split("\t")[:-1]) not in plain_rows)
 
 
 @functools.lru_cache(maxsize=4)  # a release checks every mod against each pack in turn
@@ -184,15 +369,22 @@ def pack_rows(pack: Path, source: str | None = None):
         rows = gzip.decompress(z.read(n)).decode().splitlines()
     classes = {r.split("\t")[1] for r in rows if r.startswith("C\t")}
     members = {tuple(r.split("\t")[:4]) for r in rows if r[:2] in ("F\t", "M\t")}
-    return classes, members
+    # the target build's version, from the remap's name: <source key>__<platform>-<version>.tsv.gz
+    target = Path(n).name[:-len(".tsv.gz")].split("__", 1)[1].split("-", 1)[1]
+    return classes, members, target
 
 
 def missing(uses_rows: list[str], pack: Path, source: str | None = None) -> list[str]:
-    """Rows of uses.tsv the pack's remap from `source` can't translate, as readable lines."""
-    classes, members = pack_rows(pack, source)
+    """Rows of uses.tsv the pack's remap from `source` can't translate, as readable lines. A row with a
+    version range (@ForVersions code) counts only when the pack's Bitwig version is in it."""
+    classes, members, target = pack_rows(pack, source)
     out = []
     for r in uses_rows:
         f = r.split("\t")
+        if (f[0] == "C" and len(f) == 3) or (f[0] in ("F", "M") and len(f) == 6):
+            if not in_range(target, f[-1]):
+                continue
+            f = f[:-1]
         if f[0] == "C":
             if f[1] not in classes:
                 out.append(f"class {f[1]}")
@@ -203,7 +395,97 @@ def missing(uses_rows: list[str], pack: Path, source: str | None = None) -> list
     return out
 
 
+# An obfuscated class in the unnamed package: short, and not a plain word ("on", "Off", "UP").
+SHORT_NAME = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]{2,5}")
+PLAIN_WORD = re.compile(r"[a-z]+|[A-Z][a-z]+|[A-Z]+")
+# Methods that look a class up by name. A short name is reported only in a class that calls one.
+REFLECTION_CALLS = {("java/lang/Class", "forName"), ("java/lang/ClassLoader", "loadClass"),
+                    ("java/lang/invoke/MethodHandles$Lookup", "findClass")}
+
+
+def pool_strings(data: bytes) -> tuple[list[str], bool]:
+    """The String constants (ldc "...") of one class file, and whether it calls a method that looks
+    a class up by name (REFLECTION_CALLS)."""
+    _, _, members, _ = pool_refs(data)
+    reflects = any((owner, name) in REFLECTION_CALLS for kind, owner, name, _ in members if kind == "M")
+    n = struct.unpack_from(">H", data, 8)[0]
+    utf, strings = {}, []
+    p, i = 10, 1
+    while i < n:
+        t = data[p]
+        if t == 1:
+            ln = struct.unpack_from(">H", data, p + 1)[0]
+            utf[i] = data[p + 3:p + 3 + ln].decode("utf-8", errors="surrogateescape"); p += 3 + ln
+        elif t in (7, 8, 16, 19, 20):
+            if t == 8:
+                strings.append(struct.unpack_from(">H", data, p + 1)[0])
+            p += 3
+        elif t in (9, 10, 11, 12, 17, 18, 3, 4):
+            p += 5
+        elif t in (5, 6):
+            p += 9; i += 1
+        elif t == 15:
+            p += 4
+        else:
+            raise ValueError(f"constant tag {t}")
+        i += 1
+    return [utf[k] for k in strings if k in utf], reflects
+
+
+def reflection_strings(helper_jar: bytes, bitwig_jar: Path) -> list[str]:
+    """String constants in the helper's classes that name a class in bitwig.jar, dotted or with
+    slashes ("com.bitwig.x.Y", "xWM"): what Class.forName and friends would look up. Neither the
+    map pack translates these nor uses.tsv checks them, so they break on other Bitwig versions.
+    Rows: <helper class>\t<string>. A qualified name is always listed (non-obfuscated ones too:
+    they may be stable, but nothing checks them either). A name in the unnamed package ("xWM") is
+    listed only from a class that calls Class.forName, ClassLoader.loadClass or Lookup.findClass,
+    and only when it isn't a plain word: short words ("on", "A", "Off") are also class names there.
+    Member names in strings (getDeclaredMethod("hP_")) are not found."""
+    bw = Bitwig(bitwig_jar)
+    rows = set()
+    with zipfile.ZipFile(io.BytesIO(helper_jar)) as z:
+        own = {n[:-6] for n in z.namelist() if n.endswith(".class")}
+        for n in sorted(own):
+            strings, reflects = pool_strings(z.read(n + ".class"))
+            for s in strings:
+                name = s.replace(".", "/")
+                if name not in bw.names or name in own:
+                    continue
+                if "/" in name or (reflects and SHORT_NAME.fullmatch(name) and not PLAIN_WORD.fullmatch(name)):
+                    rows.add(f"{n}\t{s}")
+    return sorted(rows)
+
+
+def reflection_message(row: str) -> str:
+    """The line printed for one reflection_strings row."""
+    cls, s = row.split("	", 1)
+    return (f"REFLECTION_STRING {cls}: the string \"{s}\" names a Bitwig class. Map packs don't translate names in "
+            "strings, so on other Bitwig versions it may name another class or none, and the mod may break there. "
+            "Refer to the class in code (a hook, target or opens entry) instead.")
+
+
+def release_reflection_strings(zip_path: Path, build_jars) -> list[str]:
+    """reflection_strings for a mod release ZIP (<id>/helper.jar against its mod.json built_against), using
+    build_jars(build) -> [bitwig.jar, ...] (workspace.build_jars). A ZIP without helper.jar has none."""
+    import json
+    with zipfile.ZipFile(zip_path) as z:
+        top = z.namelist()[0].split("/", 1)[0]
+        if f"{top}/helper.jar" not in z.namelist():
+            return []
+        jar = z.read(f"{top}/helper.jar")
+        built = json.loads(z.read(f"{top}/mod.json"))["built_against"]
+    p = (built.get("platform") or "windows").lower()
+    build = built["bitwig_version"] if p == "windows" else f"{p}-{built['bitwig_version']}"
+    return reflection_strings(jar, build_jars(build)[0])
+
+
 def main() -> int:
+    if len(sys.argv) == 4 and sys.argv[1] == "strings":
+        rows = reflection_strings(Path(sys.argv[2]).read_bytes(), Path(sys.argv[3]))
+        for r in rows:
+            print("REFLECTION_STRING", r)
+        print("STRINGS_OK" if not rows else f"STRINGS_FOUND {len(rows)}")
+        return 1 if rows else 0
     if len(sys.argv) not in (4, 5) or sys.argv[1] not in ("list", "check") or (sys.argv[1] == "list" and len(sys.argv) == 5):
         print(__doc__); return 2
     if sys.argv[1] == "list":

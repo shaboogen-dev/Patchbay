@@ -165,7 +165,7 @@ final class Stack {
 
     /**
      * Side columns: every column on the side of the window's edge, whichever side of Bitwig's
-     * splitter the edge is on now (a layout mod may move it: Panel: Choose Sides swaps the
+     * splitter the edge is on now (a layout mod may move it: the framework's sides policy swaps the
      * splitters it knows, not the mods' columns). Nothing when they already are.
      */
     void settle() {

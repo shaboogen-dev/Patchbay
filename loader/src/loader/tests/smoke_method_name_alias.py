@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix='bml-method-name-alias-') as temp:
     mapping.write_text('C\tbw/OldBase\tbw/NewBase\nC\tbw/OldView\tbw/NewView\n'
                        'M\tbw/OldBase\tvhT\t(Ljava/lang/String;)Ljava/lang/String;\tbw/NewBase\tcfM\t(Ljava/lang/String;)Ljava/lang/String;\n')
     prepared=r/'prepared.jar';report=r/'report.txt'
-    line=run('java','-jar',ROOT/'tools/bitwig-helper-remapper.jar',helper,prepared,mapping,r/'none.tsv',report)
+    line=run('java','-jar',ROOT/'tools/patchbay-helper-remapper.jar',helper,prepared,mapping,r/'none.tsv',report)
     assert 'runtime_reflection_bridge_calls=' in line,line
     text=run('java','-Xverify:all','-cp',str(prepared)+';'+str(new),'Runner')
     assert 'METHOD_NAME_ALIAS_SMOKE_PASS' in text,text

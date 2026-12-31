@@ -1,0 +1,37 @@
+{
+  "manifest_version": 2,
+  "mod": {
+    "id": "widget-demo",
+    "name": "Widget Demo",
+    "area": "Nitro",
+    "version": "0.1.0-dev.1",
+    "author": "Patchbay",
+    "description": "Check of Framework: Nitro Devices' custom widgets. For testing only.",
+    "documentation": "readme"
+  },
+  "built_against": {
+    "bitwig_version": "6.1.4",
+    "platform": "windows",
+    "architecture": "x64"
+  },
+  "targets": {},
+  "hooks": [],
+  "requires": [
+    { "id": "custom-device-registrar", "min_version": "1.6.0-dev.2" }
+  ],
+  "registrations": [
+    {
+      "id": "panel-items",
+      "consumer": "custom-device-registrar",
+      "descriptor": "panel-items.json",
+      "jar": "helper.jar"
+    }
+  ],
+  "resources": {
+    "readme": {
+      "kind": "file",
+      "path": "README.md",
+      "media_type": "text/markdown"
+    }
+  }
+}

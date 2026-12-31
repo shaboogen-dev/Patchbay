@@ -4,9 +4,9 @@ Checks reflection Class.forName, Class.getMethod, Class.getField and contextual
 Class.getSimpleName equality against target-only runtime classes.
 """
 from pathlib import Path
-import tempfile, subprocess, gzip, zipfile
+import os, tempfile, subprocess, gzip, zipfile
 ROOT=Path(__file__).resolve().parents[2]
-TOOL=ROOT/'loader/tools/bitwig-helper-remapper.jar'
+TOOL=ROOT/'loader/tools/patchbay-helper-remapper.jar'
 def run(*args):
     p=subprocess.run([str(a) for a in args],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     if p.returncode: raise AssertionError(f'{args}: {p.stdout}')
@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory(prefix='bml-reflection-portability-') as tmp:
     output=run('java','-jar',TOOL,t/'helper.jar',t/'translated.jar',t/'remap.tsv.gz',t/'none.tsv',t/'report.txt')
     assert 'warnings=0' in output,output
     assert 'reflected_class_name_constants_translated=' in output,output
-    run('javac','-cp',str(t/'translated.jar')+':'+str(t/'newclasses'),'-d',t/'runnerclasses',t/'Runner.java')
-    result=run('java','-Xverify:all','-cp',str(t/'runnerclasses')+':'+str(t/'translated.jar')+':'+str(t/'newclasses'),'Runner')
+    run('javac','-cp',str(t/'translated.jar')+os.pathsep+str(t/'newclasses'),'-d',t/'runnerclasses',t/'Runner.java')
+    result=run('java','-Xverify:all','-cp',str(t/'runnerclasses')+os.pathsep+str(t/'translated.jar')+os.pathsep+str(t/'newclasses'),'Runner')
     assert 'REFLECTION_PORTABILITY_OK' in result,result
     print('PASS: original fixture helper runs unchanged against target-only native API using remapped Class.forName/getMethod/getField/simpleName')

@@ -15,6 +15,7 @@ import bitwig.obf.bks; // a selection menu builder that builds its menu itself
 import bitwig.obf.blP; // the zone selection menu builder, which builds its menu itself
 import bitwig.obf.bmf; // the right-click menu builder of one kind of selection
 import bitwig.obf.bvs; // the clip launcher grid
+import bitwig.obf.cDO; // the browser's Locations filter
 import bitwig.obf.dCS; // a list widget
 import bitwig.obf.dDW; // the right-click menu provider of a list
 import bitwig.obf.dEe; // the browser's result list
@@ -28,6 +29,7 @@ import bitwig.obf.dzk; // a button's click for one set of modifiers, with its st
 import bitwig.obf.eoV; // an input event
 import bitwig.obf.jsd; // a device
 import bitwig.obf.uN3; // a model object
+import bitwig.obf.ul; // a library location row of the Locations filter
 import bitwig.obf.v3U; // a parameter
 import bml.actions.ActionContext;
 import bml.api.At;
@@ -36,6 +38,7 @@ import bml.api.Hook;
 import bml.api.Return;
 import bml.api.This;
 import com.bitwig.flt.widget.core.device.THR; // the device panel widget
+import com.bitwig.flt.widget.core.device.wQh; // a modulator in its slot
 
 /** Where the framework hooks into Bitwig. Every hook contains its own failures. */
 public final class FrameworkHooks {
@@ -128,6 +131,20 @@ public final class FrameworkHooks {
         provider.addContextMenuItems(popup, item, selected, event); // the list's own entries
     }
 
+    /**
+     * The browser's Locations filter fills its right-click menu for the selected rows (where Bitwig
+     * adds "Reindex location"); a single library location is the context's location.
+     */
+    @Hook(target = cDO.class, method = "cfM(LdKW;Ljava/util/List;)V", at = At.ENTRY, id = "browser-location-menu")
+    public static void locationMenu(@Arg(0) dKW popup, @Arg(1) List<?> selected) {
+        try {
+            Object location = selected != null && selected.size() == 1 && selected.get(0) instanceof ul row ? row.cfM() : null;
+            Menus.opened(popup, ActionContext.browserLocation(location));
+        } catch (Throwable t) {
+            Registry.LOG.log("browser location menu failed", t);
+        }
+    }
+
     /** A selection right-click menu (track, clip, note, time, event, ...) is being built. */
     @Hook(target = bmf.class, method = "cfM(LdKW;Ldve;Lbig;LkbG;)V", at = At.ENTRY)
     public static void selectionMenu(@This bmf builder, @Arg(0) dKW popup, @Arg(2) big selection) {
@@ -148,9 +165,30 @@ public final class FrameworkHooks {
 
     private static void noteSelectionMenu(bmf builder, dKW popup, big selection) {
         try {
-            Menus.opened(popup, ActionContext.selection(Selections.kind(builder), selection));
+            String kind = Selections.kind(builder);
+            if ("module".equals(kind)) {   // the Grid's modules: the selected ones, and the device they are in
+                java.util.List<Object> modules = GridModules.of(selection);
+                Menus.opened(popup, ActionContext.gridSelection(kind, selection, modules, modules.isEmpty() ? null : GridModules.deviceOf(modules.get(0))));
+            } else if (Selections.MODULATOR.equals(kind)) {
+                Menus.opened(popup, ActionContext.modulatorSelection(kind, selection, Menus.clickedModulator()));
+            } else Menus.opened(popup, ActionContext.selection(kind, selection));
         } catch (Throwable t) {
             Registry.LOG.log("selection menu failed", t);
+        }
+    }
+
+    /**
+     * A modulator in its slot adds its right-click entries (its name, Active, Per-Voice, Cut and so on) itself, without a
+     * selection menu builder. They also follow a parameter's own entries, on a knob in the slot: that menu stays the
+     * parameter's.
+     */
+    @Hook(target = wQh.class, method = "cfM(LdKW;LeoV;)V", at = At.ENTRY, id = "modulator-slot-menu")
+    public static void modulatorSlotMenu(@This wQh slot, @Arg(0) dKW popup) {
+        try {
+            if (!Menus.isParameterMenu(popup))
+                Menus.opened(popup, ActionContext.modulatorSelection(Selections.MODULATOR, Modulators.selection(slot), slot.Coi())); // Coi(): its modulator
+        } catch (Throwable t) {
+            Registry.LOG.log("modulator menu failed", t);
         }
     }
 
@@ -278,9 +316,9 @@ public final class FrameworkHooks {
 
     /** Bitwig's context popup builder starts on a widget: the clicked widget, noted for the popup. */
     @Hook(target = dve.class, method = "ucQ(DDLeoV;)LdKW;", at = At.ENTRY)
-    public static void popupStarted(@This dve widget) {
+    public static void popupStarted(@This dve widget, @Arg(0) double x, @Arg(1) double y) {
         try {
-            Menus.started(widget);
+            Menus.started(widget, x, y);
         } catch (Throwable t) {
             Registry.LOG.log("popup start failed", t);
         }

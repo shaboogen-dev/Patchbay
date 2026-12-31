@@ -1,0 +1,29 @@
+{
+  "manifest_version": 2,
+  "mod": {
+    "id": "test-standin-demo",
+    "name": "Test: Wavetable Stand-in",
+    "area": "Test",
+    "version": "0.1.0-dev.2",
+    "author": "Patchbay",
+    "description": "Test only, never released: a view that can stand in for the Wavetable module's display"
+  },
+  "built_against": {
+    "bitwig_version": "6.1.4",
+    "platform": "windows",
+    "architecture": "x64"
+  },
+  "targets": {},
+  "hooks": [],
+  "requires": [
+    { "id": "custom-device-registrar", "min_version": "1.9.0-dev.10" }
+  ],
+  "registrations": [
+    {
+      "id": "panel-items",
+      "consumer": "custom-device-registrar",
+      "descriptor": "panel-items.json",
+      "jar": "helper.jar"
+    }
+  ]
+}

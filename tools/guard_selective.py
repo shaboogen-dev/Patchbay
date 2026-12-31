@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Fail-closed guard for isolated multi-version BML selective v2 tests.
+"""Fail-closed guard for isolated multi-version Patchbay selective v2 tests.
 
 --check: verify installed Bitwig and fixed inputs.
---prepare: run offline BML prep only, inspect native-link/trace reports.
+--prepare: run offline Patchbay prep only, inspect native-link/trace reports.
 --ready: refuse launch until offline receipt passes with exact installed hash.
 Never starts Bitwig; real application start is separate user action.
 """
@@ -44,14 +44,16 @@ def main():
    raise ValueError("Wrong v2 remap target identity")
   for name,digest in meta["file_sha256"].items():
    if sha(HERE/"maps"/state["map_id"]/name)!=digest:raise ValueError("Map SHA mismatch "+name)
-  if sha(HERE/"loader"/"app"/"bml-control.jar")!=state["control_sha256"]:
-   raise ValueError("Unapproved BML control binary change")
+  jar=HERE/"loader"/"app"/"patchbay.jar"
+  if not jar.is_file():jar=HERE/"loader"/"app"/"bml-control.jar" # a loader from before 1.0
+  if sha(jar)!=state["control_sha256"]:
+   raise ValueError("Unapproved Patchbay control binary change")
   bin=args.bitwig_bin.resolve(strict=True)
   jar=bin/"bitwig.jar"
   if not jar.is_file():raise FileNotFoundError(jar)
   actual=sha(jar)
   if actual!=state["target_sha256"]:raise ValueError("Installed Bitwig.jar differs from "+state["version"]+" expected="+state["target_sha256"]+" actual="+actual)
-  if not (HERE/"loader"/"prepare-mod.cmd").is_file():raise ValueError("No BML offline preparer")
+  if not (HERE/"loader"/"prepare-mod.cmd").is_file():raise ValueError("No Patchbay offline preparer")
   print("STOCK_HASH_OK",state["version"],actual,"MODS",len(moddirs),flush=True)
  except Exception as exc:
   print("CHECK_BLOCKED",str(exc),file=sys.stderr,flush=True)
@@ -68,13 +70,14 @@ def main():
       x.get("unmapped_targets")==0 and x.get("trace_report_present") and x.get("link_report_present") and x.get("target_report_present")):
    print("OFFLINE_READY_BLOCKED: receipt incomplete or failed",file=sys.stderr);return 3
   print("READY_FOR_HUMAN_GUI_TEST",state["version"],len(moddirs),"mods",flush=True);return 0
- env=dict(os.environ);env["BML_TRACE_ENABLED"]="1"
- # Prepare the ticked mods only, as the BML window's Load does (state/enabled-mods.properties).
+ # PATCHBAY_ names; a loader from before 1.0 reads BML_ ones, so both are set.
+ env=dict(os.environ);env["PATCHBAY_TRACE_ENABLED"]=env["BML_TRACE_ENABLED"]="1"
+ # Prepare the ticked mods only, as the Patchbay window's Load does (state/enabled-mods.properties).
  ticks=HERE/"state"/"enabled-mods.properties"
  if ticks.is_file():
   chosen=[l.split("=",1)[0][4:] for l in ticks.read_text("utf8").splitlines() if l.startswith("mod.") and l.split("=",1)[-1].strip()=="true"]
   sel=HERE/"state"/"guard-enabled-mods.txt";sel.write_text("".join(c+"\n" for c in chosen),"utf8")
-  env["BML_MOD_SELECTION_ACTIVE"]="1";env["BML_ENABLED_MODS_FILE"]=str(sel)
+  env["PATCHBAY_MOD_SELECTION_ACTIVE"]=env["BML_MOD_SELECTION_ACTIVE"]="1";env["PATCHBAY_ENABLED_MODS_FILE"]=env["BML_ENABLED_MODS_FILE"]=str(sel)
  run=[str(HERE/"loader"/"prepare-mod.cmd"),str(bin),str(HERE/"mods")]
  started=time.monotonic()
  try:

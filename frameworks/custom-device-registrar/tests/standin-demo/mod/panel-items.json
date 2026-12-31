@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "panel_items": {
+    "test-wavetable-standin": "standin.WavetableView$Item"
+  },
+  "module_views": {
+    "19749bf6-0974-4356-9bce-6ab3b5a1af04": [
+      { "kind": "test-wavetable-standin", "label": "Test stand-in", "w": 21, "h": 21, "grows": "wh",
+        "replaces": { "item": "float_core.wavetable_panel_item", "name": "Wavetable display", "module": "Wavetable" } }
+    ]
+  }
+}

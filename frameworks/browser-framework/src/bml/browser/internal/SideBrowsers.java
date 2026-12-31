@@ -192,6 +192,17 @@ final class SideBrowsers {
         return null;
     }
 
+    /** Every live side browser, the most recently built first. */
+    static List<cFV> browsers() {
+        List<Rows> all = live();
+        List<cFV> out = new ArrayList<>(all.size());
+        for (int i = all.size() - 1; i >= 0; i--) {
+            cFV browser = all.get(i).browser.get();
+            if (browser != null) out.add(browser);
+        }
+        return out;
+    }
+
     /** True when {@code browser}'s filter area is on screen. */
     static boolean filtersShown(cFV browser) {
         Rows rows = rowsOf(browser);

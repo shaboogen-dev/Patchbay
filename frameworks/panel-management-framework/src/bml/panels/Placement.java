@@ -25,7 +25,9 @@ import bitwig.obf.ala; // a splitter between two parts of a layout
  *
  * A view that replaces the mixer (View.replaces) is, in a mode whose main content is the mixer
  * (MIX), a choice with it instead (MainChoice: the mixer and the view take turns as the main
- * content), and not also a tab of that mode's lower panel.
+ * content), and not also a tab of that mode's lower panel. The same holds where the mixer is a
+ * window's own main content outside any mode switch (Triple Monitor's and Dual Monitor Arranger /
+ * Mixer's second window): the choice's buttons then go in the bottom bar's left group.
  *
  * A view on the browser side (View.side) is instead one more tab of each window's browser side, or
  * a column beside it (View.sideColumn, side columns: Stack.besideEdge); where a layout mod made the
@@ -45,7 +47,7 @@ final class Placement {
             for (akq main : mainAreas(profile.cfM(w).TMF())) {
                 for (int c = 0; c < main.wGc(); c++) { // its modes' layouts
                     akz mode = main.cfM(c);
-                    MainChoice choice = mainChoice(mode, views);
+                    MainChoice choice = mode.TMF() != null ? mainChoice(mode.TMF(), views, false) : null;
                     if (choice != null) added += choice.lYc().size() - 1;
                     List<ajF> groups = new ArrayList<>();
                     if (mode.TMF() != null) tabGroups(mode.TMF(), groups);
@@ -67,6 +69,18 @@ final class Placement {
                 }
             }
         }
+        int windowChoices = 0;
+        for (int w = 0; w < profile.uWE(); w++) { // a mixer that is a window's main content, outside a mode switch
+            MainChoice choice = mainChoice(profile.cfM(w).TMF(), views, true);
+            if (choice != null) {
+                added += choice.lYc().size() - 1;
+                windowChoices++;
+            }
+        }
+        if (windowChoices > 0) {
+            Registry.LOG.log("display profile " + profile.MIO() + ": the mixer outside a mode switch takes turns with the views"
+                    + " that replace it in " + windowChoices + " window(s)");
+        }
         if (added == 0) {
             Registry.LOG.log("display profile " + profile.MIO() + " has no tab group in a mode's layout; the views aren't shown in it");
         } else if (modesWithout > 0) {
@@ -77,15 +91,17 @@ final class Placement {
     }
 
     /**
-     * In a mode whose main content is the mixer, and with views that replace the mixer: the
-     * mixer's place becomes a choice between the mixer and those views (the mixer first and by
-     * default). Null when the mode's main content isn't the mixer or no view replaces it.
+     * Where the main content of a mode's layout or of a window's layout (outside its main areas) is
+     * the mixer, and with views that replace the mixer: the mixer's place becomes a choice between
+     * the mixer and those views (the mixer first and by default). {@code leftGroup}: outside a mode
+     * switch, the choice's buttons go in the bottom bar's left group (inside one they go in the
+     * mode's row either way). Null when the main content isn't the mixer or no view replaces it.
      */
-    private static MainChoice mainChoice(akz mode, List<Registry.Declared> views) {
+    private static MainChoice mainChoice(akw content, List<Registry.Declared> views, boolean leftGroup) {
         List<Registry.Declared> replacing = new ArrayList<>();
         for (Registry.Declared view : views) if ("mixer".equals(view.replaces)) replacing.add(view);
-        if (replacing.isEmpty() || mode.TMF() == null) return null;
-        akQ mixer = mainPanel(mode.TMF(), akj.class);
+        if (replacing.isEmpty() || content == null) return null;
+        akQ mixer = mainPanel(content, akj.class); // never inside a main area or a tab group
         if (mixer == null || !(mixer.uva() instanceof akZ parent)) return null; // uva(): its parent part
         try {
             boolean first = parent.E3() == mixer;
@@ -99,6 +115,7 @@ final class Placement {
                 choice.cfM(node);
             }
             choice.MRY(0); // the mixer by default
+            if (leftGroup) choice.ucQ(true); // its buttons in the bottom bar's left group (aka.ucQ: left)
             if (first) parent.MRY(choice);
             else parent.IwV(choice);
             return choice;
@@ -275,9 +292,10 @@ final class Placement {
                 if (node != null) return node;
             }
         }
-        return null;
+        return find(root, view); // outside the main areas: a window's own mixer choice
     }
 
+    /** The view's node in that part, through splitters and tab groups (not into a main area). */
     private static ViewNode find(akw node, Registry.Declared view) {
         if (node instanceof ajF group) {
             for (Object tab : group.lYc()) {

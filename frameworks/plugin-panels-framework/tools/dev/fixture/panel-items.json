@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "panel_items": {
+    "test-levels-roles": "fixture.TestView$Factory"
+  },
+  "custom_views": [
+    {
+      "kind": "test-levels-roles",
+      "label": "Test: levels and roles",
+      "width": 96,
+      "height": 56,
+      "levels": ["input", "output"],
+      "roles": [ { "name": "Amount", "hint": "continuous" }, { "name": "Switch", "hint": "toggle" } ]
+    }
+  ]
+}

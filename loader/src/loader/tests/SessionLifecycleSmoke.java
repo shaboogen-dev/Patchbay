@@ -1,4 +1,4 @@
-package dev.bitwigre.bml;
+package patchbay.loader;
 
 import java.io.*;
 import java.nio.file.*;
@@ -59,7 +59,7 @@ public final class SessionLifecycleSmoke {
     check(export.startsWith(paths.sessionExportsDir),"ZIP outside session tree");
     try(ZipFile z=new ZipFile(export.toFile())){
       check(z.getEntry(debug.id+"/session.json")!=null,"ZIP metadata");
-      check(z.getEntry(debug.id+"/bml.log")!=null,"ZIP BML log");
+      check(z.getEntry(debug.id+"/patchbay.log")!=null,"ZIP Patchbay log");
       check(z.getEntry(debug.id+"/mod-logs/mod-mod-d/diagnostics/output.txt")!=null,"ZIP mod diagnostics");
       check(z.getEntry(debug.id+"/traces/trace.tsv")!=null,"ZIP JVMTI trace");
     }

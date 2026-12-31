@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """C8: class-name strings in Class.getName() comparisons follow class renames."""
-import subprocess, tempfile, zipfile
+import os, subprocess, tempfile, zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def run(*cmd):
@@ -40,13 +40,14 @@ public class CompatProbe {
  orig=p/'helper.jar';run('jar','cf',orig,'-C',helperClasses,'.')
  mp=p/'map.tsv';mp.write_text('C\trgb\tfoz\n')
  remapped=p/'translated.jar';report=p/'report.txt'
- output=run('java','-jar',ROOT/'tools/bitwig-helper-remapper.jar',orig,remapped,mp,p/'missing.tsv',report)
- assert 'runtime_reflection_bridge_calls=1' in output,output
+ output=run('java','-jar',ROOT/'tools/patchbay-helper-remapper.jar',orig,remapped,mp,p/'missing.tsv',report)
+ # Two bridged calls: Class.getName() on the parameter type and Method.getName() on the method.
+ assert 'runtime_reflection_bridge_calls=2' in output,output
  # Compare the unmodified, source-era binary in a fully absent-original runtime.
- run('javac','-cp',f'{remapped}:{new}','-d',new,new/'Runner.java')
- fail=subprocess.run(['java','-cp',f'{orig}:{new}','Runner'],text=True,capture_output=True)
+ run('javac','-cp',f'{remapped}{os.pathsep}{new}','-d',new,new/'Runner.java')
+ fail=subprocess.run(['java','-cp',f'{orig}{os.pathsep}{new}','Runner'],text=True,capture_output=True)
  assert fail.returncode!=0 and 'listener not found' in fail.stderr,fail.stderr
- out=run('java','-Xverify:all','-cp',f'{remapped}:{new}','Runner')
+ out=run('java','-Xverify:all','-cp',f'{remapped}{os.pathsep}{new}','Runner')
  assert 'PASS: reflected class name' in out,out
  with zipfile.ZipFile(remapped) as z:
   assert b'foz' in z.read('CompatProbe.class')

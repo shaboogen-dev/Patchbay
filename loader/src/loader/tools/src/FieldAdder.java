@@ -1,4 +1,4 @@
-package dev.bitwigre.loader;
+package patchbay.loader.tools;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;

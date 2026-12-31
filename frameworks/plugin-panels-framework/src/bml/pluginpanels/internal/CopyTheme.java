@@ -19,16 +19,15 @@ import bitwig.obf.egY; // a button style
 import bitwig.obf.eiH; // a theme
 import bitwig.obf.iok; // a colour
 import bitwig.obf.w3; // Bitwig's standard sizes
-import bml.actions.ActionContext;
 import com.bitwig.flt.app.CHR; // the application window controller (shows notifications)
 import com.bitwig.graphics.FontExtents; // a font's ascent, descent and line height
 
 /**
- * "Generate Theme Sheet" in a plug-in device's right-click menu: a JSON theme sheet for a layout builder (its
+ * The theme sheet behind Designer: Shell's "Generate Theme Sheet" ({@link ShellEditing#themeSheet}): a JSON theme sheet for a shell designer (its
  * format is in the framework's README): every font, colour, knob size, knob style and button style a
- * layout can name, resolved through the same theme calls the framework makes when it builds a panel,
+ * layout can name, resolved through the same theme calls the framework makes when it builds a shell,
  * Bitwig's standard sizes and the framework's own spacing. Copied to the clipboard and written to
- * {@code theme.sheet.json} where Generate Parameter Sheet writes its sheets.
+ * {@code theme.sheet.json} where Edit Shell writes its parameter sheets.
  */
 final class CopyTheme {
     static final String SHEET = "plugin-panels-theme-sheet";
@@ -38,17 +37,18 @@ final class CopyTheme {
     }
 
     /**
-     * A developer tool, to regenerate the layout builder's default theme after a Bitwig update; offered in
-     * Debug Mode only (BML sets the session's mod log then), and to be removed or hidden before release.
+     * A developer tool, to regenerate Designer: Shell's default theme after a Bitwig update; offered in
+     * Debug Mode only (Patchbay sets the session's mod log then), and to be removed or hidden before release.
      */
     static boolean debugMode() {
-        String log = System.getenv("BITWIG_RE_MOD_LOG");
+        String log = System.getenv("PATCHBAY_MOD_LOG");
+        if (log == null) log = System.getenv("BITWIG_RE_MOD_LOG"); // the name before 1.0, from loaders before 0.37.0-dev.41
         return log != null && !log.isBlank();
     }
 
-    static void run(ActionContext context) {
+    static void run(Object rightClicked) {
         try {
-            if (!(context.widget() instanceof dve widget)) return;
+            if (!(rightClicked instanceof dve widget)) return;
             String text = sheet(widget);
             widget.kI_().MIO().cfM(text); // the window's clipboard: set its text
             Path file = CopyParameters.write("theme.sheet.json", text);
@@ -99,6 +99,11 @@ final class CopyTheme {
         for (Object o : theme.kTh().nr_()) if (o instanceof bitwig.obf.egC s) dropdowns.add(str(s.uva())); // the theme's dropdown styles
         out.append("  \"dropdown_styles\": [").append(String.join(", ", dropdowns)).append("],").append(nl);
 
+        List<String> groups = new ArrayList<>();
+        for (Object o : theme.Mb2().nr_()) // the theme's button group chooser styles (an option list's), each with its spacing
+            if (o instanceof bitwig.obf.eeG s) groups.add(str(s.uva()) + ": " + s.wGc());
+        out.append("  \"option_styles\": { ").append(String.join(", ", groups)).append(" },").append(nl);
+
         out.append("  \"text_colors\": { \"text\": ").append(colour(w.e3y(), w)) // a label's default text colour
            .append(", \"separator\": ").append(colour(w.PEn().QOl(), w)).append(" },").append(nl); // a divider's colour
 
@@ -120,7 +125,6 @@ final class CopyTheme {
            .append(", \"background_padding\": ").append(Panels.BACKGROUND_PAD)
            .append(", \"icon_size\": ").append(Panels.ICON_SIZE)
            .append(", \"divider_width\": ").append(Panels.DIVIDER)
-           .append(", \"needle\": [").append(Panels.NEEDLE_WIDTH).append(", ").append(Panels.NEEDLE_HEIGHT).append(']')
            .append(", \"bar\": [").append(Panels.BAR_WIDTH).append(", ").append(Panels.BAR_HEIGHT).append(']')
            .append(", \"level\": [").append(Panels.LEVEL_WIDTH).append(", ").append(Panels.BAR_HEIGHT).append(']')
            .append(", \"envelope\": [").append(Panels.ENVELOPE_WIDTH).append(", ").append(Panels.ENVELOPE_HEIGHT).append(']')

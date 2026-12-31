@@ -69,14 +69,30 @@ final class Scale {
     static void setScale(Registry.Declared view, int index) {
         if (!view.scalable || index < 0 || index >= ZOOMS.length) return;
         STORE.putInt(key(view), index);
+        Integer before;
         synchronized (Scale.class) {
-            if (Integer.valueOf(index).equals(CHOSEN.put(key(view), index))) return;
+            before = CHOSEN.put(key(view), index);
+            if (Integer.valueOf(index).equals(before)) return;
+        }
+        if (unwrappedAtDefault(view) && (index == DEFAULT || before == null || before == DEFAULT)) {
+            Panels.refresh(); // to or from Bitwig's own scale: the panel is built again, in a container or as Bitwig builds it
+            return;
         }
         apply(view);
     }
 
+    /**
+     * Whether the view is one of the framework's own panel scales (Bitwig's main panels): at 100%
+     * these are built exactly as Bitwig builds them, with no container, so Bitwig looks as it does
+     * without mods; a change to or from 100% rebuilds the windows.
+     */
+    static boolean unwrappedAtDefault(Registry.Declared view) {
+        return Registry.FRAMEWORK.equals(view.modId);
+    }
+
     /** The view's content in a scaled container at its chosen scale. */
     static dve wrap(dve content, Registry.Declared view) {
+        if (unwrappedAtDefault(view) && scale(view) == DEFAULT) return content; // Bitwig's own panel, as Bitwig builds it
         dtu scaled = dtu.LzO();               // Bitwig's scaled container
         scaled.cfM(ZOOMS[scale(view)]);       // its zoom relative to the window's scale (taken when it is attached)
         scaled.cfM((dyC) content);            // its one child

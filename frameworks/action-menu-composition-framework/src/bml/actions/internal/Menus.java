@@ -15,6 +15,7 @@ import bitwig.obf.dmX; // an action
 import bitwig.obf.dsg; // a panel that resolves the actions of menus it builds
 import bitwig.obf.dve; // a widget
 import bml.actions.ActionContext;
+import bml.actions.Menu;
 
 /**
  * Mod items in Bitwig's popups. A hook on the code that builds a popup notes which menu it is and
@@ -27,14 +28,29 @@ final class Menus {
 
     /** The widget whose popup is being built on this thread. */
     private static final ThreadLocal<dve> BUILDING = new ThreadLocal<>();
+    /** Where in that widget the right-click was. */
+    private static final ThreadLocal<double[]> AT = new ThreadLocal<>();
     /** Bitwig actions already logged as having no binding in a menu. */
     private static final Set<String> UNBOUND = Collections.synchronizedSet(new HashSet<>());
 
     private Menus() {
     }
 
-    static void started(dve widget) {
+    static void started(dve widget, double x, double y) {
         BUILDING.set(widget);
+        AT.set(new double[] { x, y });
+    }
+
+    /** The modulator under the right-click whose popup is being built, or {@code null}. */
+    static Object clickedModulator() {
+        double[] at = AT.get();
+        return at == null ? null : Modulators.at(BUILDING.get(), at[0], at[1]);
+    }
+
+    /** Whether a popup was noted as a parameter's menu. */
+    static boolean isParameterMenu(dKW popup) {
+        List<ActionContext> noted = PENDING.get(popup);
+        return noted != null && noted.stream().anyMatch(c -> Menu.PARAMETER.equals(c.menu()));
     }
 
     /** The widget whose popup is being built on this thread, or {@code null}. */
@@ -51,6 +67,7 @@ final class Menus {
         List<ActionContext> contexts = PENDING.remove(popup);
         dve widget = BUILDING.get();
         BUILDING.remove();
+        AT.remove();
         if (contexts != null) append(popup, contexts, widget, false);
     }
 

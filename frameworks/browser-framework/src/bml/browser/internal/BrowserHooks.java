@@ -1,13 +1,26 @@
 package bml.browser.internal;
 
+import java.io.File;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import com.bitwig.flt.document.file.OCK; // who asked for a file's details
+import bitwig.obf.SbG; // a file type
+import bitwig.obf.wt; // a row of a result list
+import bitwig.obf.cBP; // the browsers' shared actions
+import bitwig.obf.cDd; // the details pane
+import bitwig.obf.aXu; // the pop-up browser
+import bitwig.obf.AWA; // the preview player
+import bitwig.obf.CH; // a browser result
 import bitwig.obf.DC; // a browser filter
 import bitwig.obf.DD; // a browser filter's state (DC's base)
 import bitwig.obf.EE; // the shared library (collections, favourites, ...)
+import bitwig.obf.EX; // a location in the library
+import bitwig.obf.Fq; // the library's surroundings: its index folder
+import bitwig.obf.GK; // a collection, such as the favourites
 import bitwig.obf.YO; // the Quick Sources list
 import bitwig.obf.Jp; // a browser session
 import bitwig.obf.cCe; // the search field's suggestion policy
@@ -16,6 +29,7 @@ import bitwig.obf.cCl; // the browsers' base
 import bitwig.obf.cDj; // a browser's result list
 import bitwig.obf.cEz; // the pop-up browser
 import bitwig.obf.cFV; // the side browser
+import bitwig.obf.cFt; // a browser's search field widget
 import bitwig.obf.dVz; // a splitter
 import bitwig.obf.dWb; // a row or column of widgets
 import bitwig.obf.dmQ; // a registered action
@@ -23,10 +37,12 @@ import bitwig.obf.dnF; // a padded widget
 import bitwig.obf.dve; // a widget
 import bitwig.obf.dyC; // a splitter's child
 import bitwig.obf.ecF; // a suggestion
+import bitwig.obf.qD; // a file kind
 import bitwig.obf.qH; // a browser configuration
 import bitwig.obf.sO; // a device-like result
 import bitwig.obf.tz; // a list filter
 import bitwig.obf.wz; // a browser session, as a result model provider
+import com.bitwig.base.io.z2y; // a file, or a file in a package
 import com.bitwig.flt.document.core.iface.pHd; // a document (a project)
 import com.bitwig.flt.document.core.master.file_preview.hgq; // the cue player
 
@@ -407,6 +423,57 @@ public final class BrowserHooks {
     }
 
     // ---------------------------------------------------------------------
+    // Search-field accessories (Accessories)
+    // ---------------------------------------------------------------------
+
+    /** A browser's shared setup, where it makes its search field. */
+    private static final String BROWSER_SETUP = "cfM(Lcom/bitwig/flt/document/core/iface/pHd;LJp;)V";
+
+    /** A browser (side or pop-up) starts its shared setup. */
+    @Hook(target = cCk.class, method = BROWSER_SETUP, at = At.ENTRY, id = "note-browser-setup")
+    public static void browserSetupStarts(@This cCk browser) {
+        Accessories.setupStarts(browser);
+    }
+
+    /** The browser makes its search field: the field widget then sets its content with the browser noted. */
+    @Hook(target = cCk.class, method = BROWSER_SETUP, at = At.REPLACE_CALL, callOwner = cFt.class,
+          call = "cfM(Lwz;)LcFt;", id = "note-browser-search-field")
+    public static cFt makeSearchField(wz session) {
+        return Accessories.makeField(() -> cFt.cfM(session));
+    }
+
+    /** A search field widget sets Bitwig's text field as its content: for a browser's, with the accessories. */
+    @Hook(target = cFt.class, method = "MRY(Lwz;)V", at = At.REPLACE_CALL, callOwner = cFt.class,
+          call = "cfM(LdyC;)V", id = "search-field-accessories")
+    public static void setSearchFieldContent(cFt field, dyC textField) {
+        dyC content;
+        try {
+            content = Accessories.content(field, textField);
+        } catch (Throwable t) {
+            State.LOG.log("adding the search accessories failed; the search field is Bitwig's", t);
+            content = textField;
+        }
+        field.cfM(content);
+    }
+
+    /** The pop-up browser places its search field in its row: then the widgets beside it. */
+    @Hook(target = cEz.class, method = "cfM(Lcom/bitwig/flt/document/core/iface/pHd;LJp;LaXu;LJp;Ljava/lang/Runnable;Ljava/lang/Runnable;Z)V",
+          at = At.REPLACE_CALL, callOwner = dWb.class, call = "cfM(Ldve;F)V", occurrence = 1, id = "popup-search-row")
+    public static void placePopupSearch(dWb row, dve field, float share) {
+        Accessories.placeInPopup(row, field, share);
+    }
+
+    /** The pop-up browser is disposed (it closed): its search accessories' dispose actions run. */
+    @Hook(target = cEz.class, method = "iy_()V", at = At.ENTRY, id = "popup-browser-disposed")
+    public static void popupBrowserDisposed(@This cEz browser) {
+        try {
+            Accessories.disposed(browser);
+        } catch (Throwable t) {
+            State.LOG.log("disposing the pop-up browser's search accessories failed", t);
+        }
+    }
+
+    // ---------------------------------------------------------------------
     // A view's own content (Contents)
     // ---------------------------------------------------------------------
 
@@ -424,6 +491,7 @@ public final class BrowserHooks {
             Contents.disposed(browser);
             Slots.disposed(browser);
             Instances.disposed(browser);
+            Accessories.disposed(browser);
         } catch (Throwable t) {
             State.LOG.log("disposing a view's content failed", t);
         }
@@ -548,5 +616,135 @@ public final class BrowserHooks {
         } catch (Throwable t) {
             State.LOG.log("updating the filter area failed", t);
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // Wavetable folders (WavetableLibrary) and widgets for one file kind (KindWidgets)
+    // ---------------------------------------------------------------------
+
+    /** A location makes its indexes: where their state goes. */
+    @Hook(target = EX.class, method = "H_()V", at = At.REPLACE_CALL, callOwner = Fq.class, call = "hUR()Ljava/io/File;", id = "wavetable-index-state")
+    public static File stateFolder() { return WavetableLibrary.indexFolder(Fq.hUR()); }
+
+    /** A location makes an index: where it goes. */
+    @Hook(target = EX.class, method = "cfM(LPi;)LMB;", at = At.REPLACE_CALL, callOwner = Fq.class, call = "hUR()Ljava/io/File;", id = "wavetable-index-file")
+    public static File indexFolder() { return WavetableLibrary.indexFolder(Fq.hUR()); }
+
+    /** The loaded file a session looks for in its results. */
+    private static final ThreadLocal<z2y> LOADED = new ThreadLocal<>();
+    private static final String RESULT_OF = "MRY(Lcom/bitwig/base/io/z2y;Lcom/bitwig/flt/library/metadata/master/iyP;)LCH;";
+
+    @Hook(target = Jp.class, method = RESULT_OF, at = At.ENTRY, id = "note-loaded-file")
+    public static void loadedFile(@Arg(0) z2y file) { LOADED.set(file); }
+
+    @Hook(target = Jp.class, method = RESULT_OF, at = At.WRAP_RETURN, allReturns = true, id = "loaded-wavetable")
+    public static CH loadedResult(@Return CH result, @This Jp session) {
+        z2y file = LOADED.get();
+        LOADED.remove();
+        try {
+            return file == null || !KindWidgets.shows(session, qD.iHb) ? result : WavetableLibrary.result(result, file);
+        } catch (Throwable t) {
+            State.LOG.log("finding the loaded wavetable failed", t);
+            return result;
+        }
+    }
+
+    /** The kinds of a file in a collection, which Bitwig takes from its type: in one of our folders a .wav is a wavetable too. */
+    private static final ThreadLocal<z2y> COLLECTED = new ThreadLocal<>();
+    private static final String KINDS_OF = "FzB(Lcom/bitwig/base/io/z2y;)Ljava/util/Set;";
+
+    @Hook(target = GK.class, method = KINDS_OF, at = At.ENTRY, id = "note-collected-file")
+    public static void collectedFile(@Arg(0) z2y file) { COLLECTED.set(file); }
+
+    @Hook(target = GK.class, method = KINDS_OF, at = At.WRAP_RETURN, allReturns = true, id = "collected-wavetable")
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static Set collectedKinds(@Return Set kinds) {
+        z2y file = COLLECTED.get();
+        COLLECTED.remove();
+        try {
+            if (file == null || !WavetableLibrary.lists(file.cfM())) return kinds;
+            Set all = EnumSet.of(qD.iHb);
+            all.addAll(kinds);
+            return all;
+        } catch (Throwable t) {
+            State.LOG.log("a collected wavetable's kind failed", t);
+            return kinds;
+        }
+    }
+
+    /** A session's source or filters changed: the widgets shown for one kind only. */
+    @Hook(target = Jp.class, method = "DxJ()V", at = At.BEFORE_RETURN, id = "session-kinds-changed")
+    public static void sessionChanged(@This Jp session) {
+        try {
+            KindWidgets.changed(session);
+        } catch (Throwable t) {
+            State.LOG.log("showing the widgets for a file kind failed", t);
+        }
+    }
+
+    // Our wavetables are .wav files, and Bitwig goes by a file's type when a result is selected: a .wav gets a sample's details
+    // and goes to the preview player. These give a result of ours what a .wt gets. The same file in one of Bitwig's own
+    // locations is another result, and stays a sample.
+
+    private static final ThreadLocal<CH> SELECTED = new ThreadLocal<>();
+
+    @Hook(target = Jp.class, method = "Hnt(LCH;)V", at = At.ENTRY, id = "note-selected-result")
+    public static void selected(@This Jp session) { SELECTED.set(session.evx()); }   // evx(): the selected result
+
+    /** The selected file's details are asked for. */
+    @Hook(target = Jp.class, method = "Hnt(LCH;)V", at = At.REPLACE_CALL, callOwner = Fq.class,
+          call = "cfM(Lcom/bitwig/base/io/z2y;Lcom/bitwig/flt/document/file/OCK;)V", id = "wavetable-details")
+    public static void readDetails(z2y file, OCK asker) {
+        CH result = SELECTED.get();
+        SELECTED.remove();
+        if (WavetableLibrary.isOurs(result)) WavetableLibrary.readDetails(file, asker);
+        else Fq.cfM(file, asker);
+    }
+
+    /** Whether the preview player is being given a wavetable of ours. */
+    private static final ThreadLocal<Boolean> WAVETABLE = new ThreadLocal<>();
+    private static final String SHOW_IN_POPUP = "cfM(Ljava/lang/String;Z)V", SHOW_IN_DETAILS = "cfM(Lcom/bitwig/base/io/z2y;Z)V";
+
+    @Hook(target = aXu.class, method = SHOW_IN_POPUP, at = At.ENTRY, id = "note-popup-selection")
+    public static void popupSelection(@This aXu popup) { noteWavetable(popup.UNj()); }   // UNj(): its session
+
+    @Hook(target = aXu.class, method = SHOW_IN_POPUP, at = At.REPLACE_CALL, callOwner = AWA.class, call = "MRY(Ljava/lang/String;)V",
+          occurrence = 1, id = "popup-player-first")
+    public static void playerFirst(AWA player, String path) { player.MRY(playerPath(path)); }
+
+    @Hook(target = aXu.class, method = SHOW_IN_POPUP, at = At.REPLACE_CALL, callOwner = AWA.class, call = "MRY(Ljava/lang/String;)V",
+          occurrence = 2, id = "popup-player")
+    public static void player(AWA player, String path) { player.MRY(playerPath(path)); }
+
+    @Hook(target = cDd.class, method = SHOW_IN_DETAILS, at = At.ENTRY, id = "note-details-selection")
+    public static void detailsSelection(@This cDd details) { noteWavetable(details.MYI()); }   // MYI(): its session
+
+    @Hook(target = cDd.class, method = SHOW_IN_DETAILS, at = At.REPLACE_CALL, callOwner = AWA.class, call = "cfM(Ljava/lang/String;Z)V",
+          id = "details-player")
+    public static void detailsPlayer(AWA player, String path, boolean play) { player.cfM(playerPath(path), play); }
+
+    private static void noteWavetable(Object session) {
+        WAVETABLE.remove();
+        if (session instanceof Jp browser && WavetableLibrary.isOurs(browser.evx())) WAVETABLE.set(true);
+    }
+
+    /** The player goes by the path's ending alone: given a .wt it stops what it plays, loads nothing and hides. */
+    private static String playerPath(String path) {
+        boolean wavetable = WAVETABLE.get() != null && !path.isEmpty();
+        WAVETABLE.remove();
+        return wavetable ? path + ".wt" : path;
+    }
+
+    /** A sample's row has a play button. */
+    private static final ThreadLocal<wt> ROW = new ThreadLocal<>();
+
+    @Hook(target = cDj.class, method = "cfM(Lwt;)Ldve;", at = At.ENTRY, id = "note-row-with-player")
+    public static void rowWithPlayer(@Arg(0) wt row) { ROW.set(row); }
+
+    @Hook(target = cDj.class, method = "cfM(Lwt;)Ldve;", at = At.REPLACE_CALL, callOwner = cBP.class, call = "cfM(LSbG;)Z", id = "row-play-button")
+    public static boolean rowPlays(SbG type) {
+        wt row = ROW.get();
+        ROW.remove();
+        return cBP.cfM(type) && !(row instanceof CH result && WavetableLibrary.isOurs(result));
     }
 }

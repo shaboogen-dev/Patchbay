@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Check a BML map pack against the Bitwig builds it claims to connect.
+"""Check a Patchbay map pack against the Bitwig builds it claims to connect.
 
   python BML/tools/map_validator/validate.py <pack.zip> [--out DIR]
 
 Checks each remap in the pack (one per source build, C/H/F/M rows) on its own: reads the source
 and target bitwig.jar and library jars from bitwig/jars/ (builds from the pack's builds.json;
 Windows <version>/, macOS <version>-mac/, Linux <version>-linux/)
-and checks every row against the bytecode itself. It needs no mapper: only BML's class-file reader
+and checks every row against the bytecode itself. It needs no mapper: only Patchbay's class-file reader
 (tools/jvm/) and the workspace's Bitwig jars, both found through tools/workspace.py.
 
 Hard checks (a failure means the row is wrong, or inconsistent with another row):
-  C  exists, one-to-one, same kind (interface / enum / annotation), mapped superclass and
-     interfaces equal the target's (extra target interfaces with no source counterpart at all are
-     reported as real changes, not failures)
+  C  exists, one-to-one, same kind (interface / enum / annotation), the mapped superclass is the
+     target's, and every mapped interface is still a supertype of the target (an interface the target
+     class gained, or one that moved to a supertype, is reported as a real change, not a failure: the
+     target is still everything the source class was)
   H  equals the source jar's real inheritance edges
   F/M  source and target member exist (declared, or inherited through the owner's hierarchy),
      owner maps to owner, descriptor maps to descriptor, same static-ness, declared targets
@@ -225,13 +226,16 @@ def check(pack: Path, remap: str, out: Path | None) -> int:
             # an interface that is only inherited on the other side (Bitwig moved it to a supertype)
             moved = {x for x in missing if x in T.ancestors(t)} | {x for x in extra if x in s_anc}
             new = {x for x in extra - moved if x in T.own and x not in mapped_targets}
-            if (missing | extra) - moved - new:
+            gained = extra - moved - new  # interfaces the source build has too, which this class didn't implement there
+            if missing - moved:
                 fail("C.interfaces", ("C", s, t), f"{sorted(mi)} vs {sorted(tc.interfaces)}")
             else:
-                # a real change between the builds, not a wrong match: subtyping is preserved, or the
-                # target implements interfaces that have no counterpart in the source at all
+                # a real change between the builds, not a wrong match: every supertype of the source
+                # class is still a supertype of the target, which may implement more
                 counts["C.interfaces-changed"] += 1
-                notes.append(f"NOTE C.interfaces-changed\tC\t{s}\t{t}\t# inherited on one side only {sorted(moved)}, no source counterpart {sorted(new)}")
+                if gained:
+                    counts["C.interfaces-gained"] += 1
+                notes.append(f"NOTE C.interfaces-changed\tC\t{s}\t{t}\t# inherited on one side only {sorted(moved)}, no source counterpart {sorted(new)}, gained {sorted(gained)}")
     real_h = {(c.name, p) for c in S.own.values() for p in ([c.super] if c.super else []) + c.interfaces}
     for e in sorted(H - real_h):
         fail("H.not-in-source", ("H",) + e)

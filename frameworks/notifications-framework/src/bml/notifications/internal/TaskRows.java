@@ -21,8 +21,10 @@ final class TaskRows {
     static eaA finish(eaA row) {
         YFZ task = row.iAj(); // the task the row shows
         if (task == null) return row;
+        boolean own = task instanceof BarTask;
+        if (!own && RowRegistry.tasks().current() == null) return row; // nothing to do: no reading the row
         TaskRowView view = TaskRowView.read(row, task);
-        if (view != null && task instanceof BarTask) {
+        if (view != null && own) {
             try {
                 TaskRowView.ownBar(view); // busy while the framework's task doesn't know its progress
             } catch (Throwable t) {
