@@ -108,10 +108,10 @@
     "footer_gap", "fill_height", "stripe", "mode_colors", "columns", "pages", "footer"];
   const PAGE_KEYS = ["name", "columns", "footer"];
   const FILE_KEYS = ["name", "layouts"]; // a file with several layouts: the shell's name, then its layouts
-  const COLUMN_KEYS = ["header", "header_font", "header_color", "width", "padding", "gap", "align", "valign", "divider", "background", "items"];
+  const COLUMN_KEYS = ["header", "header_font", "header_color", "width", "padding", "gap", "align", "valign", "divider", "background", "visible_if", "enabled_if", "items"];
   const ITEM_KEYS = KINDS.concat(["x", "y", "size", "label", "font", "color", "value_font", "value_color", "value_format",
     "knob_style", "style", "press", "choices", "values", "refresh", "typing", "width", "height", "gap", "background", "align",
-    "valign", "align_knobs", "padding", "scale", "points", "fill_color", "display_color", "frame", "frame_width", "radius", "sections", "section", "alternatives", "snap",
+    "valign", "align_knobs", "padding", "scale", "points", "fill_color", "display_color", "frame", "frame_width", "radius", "sections", "section", "alternatives", "snap", "visible_if", "enabled_if",
     "look", "bar", "bar_edge", "text_align", "direction", "roles"]);
   const VALUES_KEYS = ["min", "max", "unit", "curve", "points", "steps", "normalised"];
   // value_format as an object: the plug-in's text with a prefix and suffix ("text": "plugin"), a range (with a curve,
@@ -140,7 +140,7 @@
     button: ["label", "style", "press", "alternatives"], // Bitwig's push button: no label font or colour (as Layouts reads it)
   };
   const REF_KINDS = ["knob", "dropdown", "options", "toggle", "value", "number", "slider", "button"]; // Panels.controls(): their key names a parameter
-  const COMMON_ITEM_KEYS = ["width", "height", "background", "align", "valign"];
+  const COMMON_ITEM_KEYS = ["width", "height", "background", "align", "valign", "visible_if", "enabled_if"]; // every item but a spacer
 
   // ---------- small helpers ----------
 
@@ -548,6 +548,7 @@
       T.size(c.width, cp.concat("width"), "width");
       T.place(c, cp);
       T.padding(c.padding, cp.concat("padding"), "padding");
+      validateConditions(c, cp, warn, "column");
       // Panels.columns(): a column with spacers gives them its spare height; its valign isn't used
       if (c.valign !== undefined && Array.isArray(c.items) && c.items.some((it) => kindOf(it) === "spacer"))
         warn(cp.concat("valign"), "valign has no effect on a column with spacers: they take its spare height");
@@ -675,7 +676,7 @@
 
   /** Layouts.shape(): a box or a line, on a canvas only. */
   function validateShape(kind, o, p, T, err, warn) {
-    const used = new Set(KIND_KEYS[kind].concat(["width", "height", "x", "y", "section", kind], kind === "box" ? ["background"] : []));
+    const used = new Set(KIND_KEYS[kind].concat(["width", "height", "x", "y", "section", "visible_if", "enabled_if", kind], kind === "box" ? ["background"] : []));
     for (const k of Object.keys(o)) if (ITEM_KEYS.includes(k) && k !== "padding" && !used.has(k)) warn(p.concat(k), `"${k}" has no effect on a ${kind}`);
     for (const k of ["width", "height", "frame_width"]) T.size(o[k], p.concat(k), k);
     if (kind === "box") {
@@ -714,6 +715,7 @@
     unknownKeys(o, ITEM_KEYS, p, warn, "item");
     T.str(o.background, p.concat("background"), "background");
     T.place(o, p);
+    validateConditions(o, p, warn, "item");
     // Layouts.item(): padding is for rows (and columns)
     if (kind !== "row" && has(o, "padding")) err(p.concat("padding"), "padding is for rows and columns (put the item in a row)");
     // Layouts.item() and press(): press only on a button, and a button takes only what a push button can use
@@ -882,7 +884,7 @@
    * as missing in Bitwig (a warning, since the sheet may be older than the mods).
    */
   function validateView(o, p, T, err, warn) {
-    const allowed = new Set(["view", "roles", "width", "height", "background", "align", "valign", "x", "y", "section", "fill_height"]);
+    const allowed = new Set(["view", "roles", "width", "height", "background", "align", "valign", "x", "y", "section", "fill_height", "visible_if", "enabled_if"]);
     for (const k of Object.keys(o)) if (!allowed.has(k)) err(p.concat(k), `a view takes no ${k}`);
     if (typeof o.view !== "string" || !o.view.trim()) err(p.concat("view"), "no view chosen");
     T.size(o.width, p.concat("width"), "width");
@@ -1361,6 +1363,218 @@
     return result;
   }
 
+  // ---------- conditions: visible_if and enabled_if ----------
+
+  /** Each comparison as the designers word it, by what is compared: a switch, named options, a number. */
+  const COND_OPS = { bool: [["on", "is On"], ["off", "is Off"]], enum: [["is", "is"], ["is_not", "is not"]],
+    number: [["is", "is"], ["is_not", "is not"], ["above", "is above"], ["below", "is below"], ["at_least", "is at least"], ["at_most", "is at most"], ["between", "is between"]] };
+  const COND_KEYS = [["visible_if", "Visible if"], ["enabled_if", "Enabled if"]];
+  const COND_NUMBERS = ["above", "below", "at_least", "at_most"], COND_EXACT = 1e-6; // Conditions.NUMBERS, EXACT
+  const share = (v) => isNum(v) && v >= 0 && v <= 1;
+  const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+
+  /** One condition's comparison key and value, {op, value}, or null when it can't be read (Conditions.test()). */
+  function conditionOf(c) {
+    if (!isObj(c) || typeof c.param !== "string" || !c.param.trim() || isAuto(c.param)) return null;
+    const keys = Object.keys(c).filter((k) => k !== "param");
+    if (keys.length !== 1) return null;
+    const op = keys[0], value = c[op];
+    const ok = op === "on" ? typeof value === "boolean"
+      : op === "is" || op === "is_not" ? share(value) || (typeof value === "string" && value.trim() !== "")
+        : op === "between" ? Array.isArray(value) && value.length === 2 && value.every(share)
+          : COND_NUMBERS.includes(op) && share(value);
+    return ok ? { op, value } : null;
+  }
+  /** A visible_if or enabled_if as {any, list} (the list itself), or null when its shape can't be read (Conditions.rule()). */
+  function ruleOf(v) {
+    if (!isObj(v)) return null;
+    const keys = Object.keys(v);
+    return keys.length === 1 && (keys[0] === "all" || keys[0] === "any") && Array.isArray(v[keys[0]]) ? { any: keys[0] === "any", list: v[keys[0]] } : null;
+  }
+
+  /** What the framework can't read of a rule: it leaves the whole rule out, so these are warnings. */
+  function validateConditions(o, p, warn, what) {
+    for (const [k, label] of COND_KEYS) {
+      if (o[k] === undefined || o[k] === null) continue;
+      const out = `the rule is left out, and the ${what} is always ${k === "visible_if" ? "shown" : "enabled"}`;
+      const rule = ruleOf(o[k]);
+      if (!rule) { warn(p.concat(k), `${label} must be {"all": [conditions]} or {"any": [conditions]}: ${out}`); continue; }
+      if (!rule.list.length) { warn(p.concat(k), `${label} has no conditions: it does nothing`); continue; }
+      rule.list.forEach((c, i) => {
+        if (conditionOf(c)) return;
+        const named = isObj(c) && typeof c.param === "string" && c.param.trim();
+        warn(p.concat(k, i), named ? `${label}: the condition on '${c.param}' needs one comparison it can read (${["on", "is", "is_not"].concat(COND_NUMBERS, "between").join(", ")}): ${out}`
+          : `${label}: a condition has no parameter: ${out}`);
+      });
+    }
+  }
+
+  /** The option a parameter is at: the one its text names, else the nearest by value (Alternatives.current()). */
+  function optionAt(p, opts) {
+    const text = opts.find((o) => sameName(o.name, p.text === undefined || p.text === null ? "" : p.text));
+    if (text) return text;
+    let best = null;
+    if (isNum(p.value)) for (const o of opts) if (!best || Math.abs(o.value - p.value) < Math.abs(best.value - p.value)) best = o;
+    return best;
+  }
+
+  /** Whether one condition holds at the sheet's values; null when it can't be told (Conditions.Test.holds()). */
+  function conditionHolds(L, params, c) {
+    const t = conditionOf(c), p = t && resolveRef(c.param, params);
+    if (!p) return null;
+    if (typeof t.value === "string") {
+      const opts = optionsOf(L, params, c.param);
+      if (!opts.some((o) => sameName(o.name, t.value))) return null;
+      const now = optionAt(p, opts);
+      return now ? sameName(now.name, t.value) === (t.op === "is") : null;
+    }
+    if (!isNum(p.value)) return null;
+    const n = p.value, v = t.value, near = Math.abs(n - v) < (p.steps > 1 ? 0.5 / (p.steps - 1) : 0.0005);
+    switch (t.op) {
+      case "on": return (n >= 0.5) === v;
+      case "is": return near;
+      case "is_not": return !near;
+      case "above": return n > v + COND_EXACT;
+      case "below": return n < v - COND_EXACT;
+      case "at_least": return n >= v - COND_EXACT;
+      case "at_most": return n <= v + COND_EXACT;
+      default: return n >= Math.min(...v) - COND_EXACT && n <= Math.max(...v) + COND_EXACT;
+    }
+  }
+  /** Whether a rule holds: a missing one, or one with anything in it that can't be read or found, always does (null in place of true). */
+  function ruleHolds(L, params, v) {
+    const rule = ruleOf(v);
+    if (!rule || !rule.list.length) return null;
+    const each = rule.list.map((c) => conditionHolds(L, params, c));
+    return each.includes(null) ? null : rule.any ? each.includes(true) : !each.includes(false);
+  }
+  /**
+   * The rule that holds while both do (a container's and an item's in it), undefined for none, or null when the format
+   * can't say it: all of one and any of the other's several.
+   */
+  function bothRules(a, b) {
+    const x = ruleOf(a), y = ruleOf(b), none = (v, q) => v === undefined || (q && !q.list.length);
+    if (none(a, x)) return none(b, y) ? undefined : b;
+    if (none(b, y) || sameJson(a, b)) return a;
+    if (!x || !y || (x.any && x.list.length > 1) || (y.any && y.list.length > 1)) return null;
+    return { all: x.list.concat(y.list) };
+  }
+  /**
+   * What `items` stood in is going: its conditions go on to each of them (a spacer takes none). Returns copies, or null
+   * when one of them can't carry both.
+   */
+  function handDown(from, items) {
+    const out = [];
+    for (const it of items) {
+      const n = JSON.parse(JSON.stringify(it));
+      if (isObj(n) && kindOf(n) !== "spacer") for (const [k] of COND_KEYS) {
+        const both = bothRules(from[k], n[k]);
+        if (both === null) return null;
+        if (both !== undefined) setKey(n, k, JSON.parse(JSON.stringify(both)), ITEM_KEYS);
+      }
+      out.push(n);
+    }
+    return out;
+  }
+  /** "hidden", "off" (greyed out) or null (as usual): how an item or a column is drawn at the sheet's values. */
+  function conditionState(L, params, o) {
+    if (!isObj(o) || (o.visible_if === undefined && o.enabled_if === undefined)) return null;
+    return ruleHolds(L, params, o.visible_if) === false ? "hidden" : ruleHolds(L, params, o.enabled_if) === false ? "off" : null;
+  }
+
+  /** Calls fn(column, path) for every column of a layout. */
+  function walkColumns(layout, base, fn) {
+    if (!isObj(layout)) return;
+    const cols = (list, p) => Array.isArray(list) && list.forEach((c, i) => isObj(c) && fn(c, p.concat(i)));
+    if (Array.isArray(layout.pages)) layout.pages.forEach((pg, i) => isObj(pg) && cols(pg.columns, base.concat("pages", i, "columns")));
+    else cols(layout.columns, base.concat("columns"));
+  }
+  /** Calls fn(item or column, path) for everything of a layout that has a condition. */
+  function walkConditions(layout, base, fn) {
+    const one = (o, p) => { if ((o.visible_if !== undefined || o.enabled_if !== undefined) && kindOf(o) !== "spacer") fn(o, p); };
+    walkColumns(layout, base, one);
+    walkItems(layout, base, one);
+  }
+
+  const ON_OFF = [["off", "on"], ["false", "true"], ["0", "1"], ["no", "yes"], ["disabled", "enabled"]];
+  /** What a condition on a parameter compares: "bool" (a switch), "enum" (named options) or "number". */
+  function conditionKind(L, params, ref) {
+    const opts = optionsOf(L, params, ref), p = params && params.length ? resolveRef(ref, params) : null;
+    const plain = opts.length === 2 && ON_OFF.some(([a, b]) => sameName(opts[0].name, a) && sameName(opts[1].name, b));
+    if (opts.length && !plain) return "enum";
+    if (plain) return "bool";
+    if (p) return p.steps === 2 || paramHints(p).toggle ? "bool" : "number";
+    let toggle = false; // no sheet: what the layout has on it
+    walkItems(L, [], (it) => { const k = kindOf(it); if ((k === "toggle" || k === "button") && sameName(it[k], ref)) toggle = true; });
+    return toggle ? "bool" : "number";
+  }
+
+  /**
+   * How a parameter's values are shown, where the shell knows it: a values mapping of a control on it, else its sheet's
+   * range when its texts bear the curve out. {unit, min, max, show(n), read(shown)} or null (then: the normalised value).
+   */
+  function conditionScale(L, params, ref) {
+    const p = params && params.length ? resolveRef(ref, params) : null;
+    if (!p) return null;
+    const resolved = resolveLayout(L, params);
+    let map = null;
+    walkItems(L, [], (it, path) => {
+      const k = kindOf(it);
+      if (!map && REF_KINDS.includes(k) && isObj(it.values) && resolved.get(path.join("/")) === p) map = it.values;
+    });
+    const h = paramHints(p);
+    if (!map && h.values && h.curve) map = { min: h.values.min, max: h.values.max, unit: h.values.unit, curve: h.curve };
+    if (!map && h.integers) {
+      const t = parseText(p.text), at = (n) => h.integers.from + (h.integers.to - h.integers.from) * n;
+      if (t && isNum(p.value) && p.value > 0.02 && p.value < 0.98 && Math.abs(at(p.value) - t.n) < 0.5) map = { min: h.integers.from, max: h.integers.to, unit: h.integers.unit };
+    }
+    const at = (n) => displayValue(map, n), lo = map ? at(0) : null, hi = map ? at(1) : null;
+    if (!isNum(lo) || !isNum(hi) || lo === hi) return null;
+    const up = hi > lo;
+    return {
+      unit: typeof map.unit === "string" ? map.unit : "", min: Math.min(lo, hi), max: Math.max(lo, hi),
+      show: (n) => { const d = at(n); return Number(d.toPrecision(5)); },
+      read: (d) => { // the normalised value shown as d
+        if (d <= Math.min(lo, hi)) return up ? 0 : 1;
+        if (d >= Math.max(lo, hi)) return up ? 1 : 0;
+        let a = 0, b = 1;
+        for (let i = 0; i < 48; i++) { const m = (a + b) / 2; if ((at(m) < d) === up) a = m; else b = m; }
+        return round((a + b) / 2, 7);
+      },
+    };
+  }
+
+  /** A condition in words: "Cutoff is above 1000 Hz". */
+  function conditionWords(L, params, c) {
+    const t = conditionOf(c);
+    if (!t) return `${(isObj(c) && c.param) || "?"} ?`;
+    if (t.op === "on") return `${c.param} is ${t.value ? "On" : "Off"}`;
+    const s = typeof t.value === "string" ? null : conditionScale(L, params, c.param);
+    const v = (n) => (typeof n === "string" ? n : s ? `${s.show(n)}${s.unit ? " " + s.unit : ""}` : fmt(n));
+    const op = COND_OPS.number.find(([k]) => k === t.op)[1];
+    return `${c.param} ${op} ${t.op === "between" ? `${v(t.value[0])} and ${v(t.value[1])}` : v(t.value)}`;
+  }
+
+  /** With a sheet: a condition's parameter or option the plug-in hasn't (Panels.bound(): the rule is left out). */
+  function checkConditions(layout, p, params, warn) {
+    walkConditions(layout, p, (o, path) => {
+      for (const [k, label] of COND_KEYS) {
+        const rule = ruleOf(o[k]);
+        if (!rule) continue;
+        const out = `the rule is left out, and it is always ${k === "visible_if" ? "shown" : "enabled"}`;
+        rule.list.forEach((c, i) => {
+          const t = conditionOf(c);
+          if (!t) return;
+          if (!resolveRef(c.param, params)) return warn(path.concat(k, i), `${label}: the plug-in has no parameter '${c.param}': ${out}`);
+          if (typeof t.value !== "string") return;
+          const opts = optionsOf(layout, params, c.param);
+          if (!opts.some((x) => sameName(x.name, t.value)))
+            warn(path.concat(k, i), `${label}: "${t.value}" isn't an option of '${c.param}'${opts.length ? ` (${opts.map((x) => x.name).join(", ")})` : ""}: ${out}`);
+        });
+      }
+    });
+  }
+
   /** Calls fn(item, path) for every item of a layout (columns, footers, rows, canvases), depth first. */
   function walkItems(layout, base, fn) {
     const items = (list, p) => {
@@ -1449,6 +1663,7 @@
         for (const n of w.values) if (textLike(n) && !known.has(String(n).trim().toLowerCase())) warn(wp.concat("values"), `"${n}" isn't an option of '${w.param}' (${opts.map((x) => x.name).join(", ")}): it never matches`);
       });
     });
+    checkConditions(layout, p, params, warn);
     const min = isNum(layout.min_resolved) ? Math.round(layout.min_resolved) : 100;
     const share = explicit ? (100 * matched) / explicit : 100;
     for (const m of missing) {
@@ -1711,6 +1926,7 @@
     LAYOUT_KEYS, PAGE_KEYS, COLUMN_KEYS, ITEM_KEYS, VALUES_KEYS, KIND_KEYS, COMMON_ITEM_KEYS,
     isObj, isNum, has, kindOf, setKey, orderFor, validate, resolveRef, resolveLayout, walkItems, isAuto, getAt,
     ENVELOPE_KEYS, ENVELOPE_SCALES, envelopeSegments, viewRoles, roleRef, roleUnits, EQ3, VIEW_SCALES, MODE_TARGETS, STRIPE_HEIGHT, TOOLBAR_PARTS, TOOLBAR_PIECES, BAR_SIZE, BAR_GAP, BAR_ORDER, BAR_ENTRIES, BAR_TINT, MODE_MIX, expandOrder, heightIgnored, isVertical, NUMBER_LOOKS, TEXT_ALIGNS, DIRECTIONS, DROPDOWN_STYLES, OPTION_STYLES, OPTION_SPACING, OPTION_WIDTH, toolbarParts, currentMode, modeTargets, hasStripe, envelopePoints, displayValue,
+    COND_OPS, COND_KEYS, conditionOf, conditionHolds, conditionKind, conditionScale, conditionWords, ruleOf, ruleHolds, handDown, conditionState, walkConditions, optionAt,
     optionsOf, parseText, paramHints, snapMode, snapProblems, integerChoices, stringify, sameJson, sameKeyOrder, isSheet, matchesPlugin, round,
   };
 })(typeof window !== "undefined" ? window : globalThis);

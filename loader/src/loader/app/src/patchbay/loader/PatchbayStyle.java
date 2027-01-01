@@ -256,6 +256,7 @@ final class PatchbayStyle {
     static void install() throws Exception {
         UIManager.put("swing.boldMetal",Boolean.FALSE);
         UIManager.setLookAndFeel(new MetalLookAndFeel());
+        if(BmlPaths.MAC)MacKeys.install();
         Font base=ui(14);
         for(String key:List.of("Label.font","Button.font","CheckBox.font","TextField.font","ComboBox.font","Table.font",
                 "TableHeader.font","TextArea.font","TextPane.font","EditorPane.font","List.font","PopupMenu.font","MenuItem.font","OptionPane.font"))

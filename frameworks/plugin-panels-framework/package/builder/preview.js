@@ -92,6 +92,11 @@
     const usePages = Array.isArray(L.pages);
     const pages = usePages ? L.pages : [{ columns: L.columns, footer: L.footer }];
     const pageIndex = Math.max(0, Math.min(ctx.page || 0, pages.length - 1));
+    B.condition = (node, o) => { // Conditional: hidden, it keeps its space; greyed out, Bitwig's disabled look
+      const state = params.length ? PPB.conditionState(L, params, o) : null;
+      if (state) node.classList.add("pv-" + state);
+      return node;
+    };
     B.pages = pages; B.shown = pageIndex; // page buttons: which page is lit
     const base = usePages ? ["pages", pageIndex] : [];
     const D = TH.defaults;
@@ -479,7 +484,7 @@
       const pcol = padded(full, cpad);
       if (pcol !== col) { pcol.dataset.path = col.dataset.path; pcol.classList.add("pv-col"); col.classList.remove("pv-col"); delete col.dataset.path; }
       if (full !== col && pcol === full) { full.dataset.path = col.dataset.path || full.dataset.path; }
-      row.append(background(pcol, c.background, true));
+      row.append(conditional(B, background(pcol, c.background, true), c));
     });
     return row;
   }
@@ -509,6 +514,9 @@
     return wrap;
   }
 
+  /** A node as its item's (or column's) conditions show it; drawn as usual where there is no layout to read (canvas()). */
+  const conditional = (B, node, o) => (B.condition ? B.condition(node, o) : node);
+
   /** add(): an item in a column or a row; its own alignment across the box gives it a box of its own. */
   function add(B, parent, item, inRow, path) {
     if (kindOf(item) === "spacer") { // Panels.add(): a Filler that takes the parent's spare length (several share it; none: 0)
@@ -519,7 +527,7 @@
     const w = widget(B, item, path);
     if (!w) return;
     w.dataset.path = JSON.stringify(path);
-    let placed = background(w, isObj(item) ? item.background : undefined);
+    const placed = conditional(B, background(w, isObj(item) ? item.background : undefined), item);
     const across = isObj(item) ? (inRow ? alignValue(item.valign, ["top", "center", "bottom"]) : alignValue(item.align, ["left", "center", "right"])) : -1;
     if (across >= 0 && kindOf(item) !== "row") placed.style.alignSelf = across === 0 ? "flex-start" : across === 0.5 ? "center" : "flex-end";
     parent.append(placed);
@@ -643,6 +651,7 @@
       w.dataset.path = JSON.stringify(p);
       w.pvItem = c; // the item drawn: its size stays its own when the list's order changes before the next drawing
       w.classList.add("pv-placed");
+      conditional(B, w, c);
       w.style.left = (isNum(c.x) ? Math.round(c.x) : 0) + "px";
       w.style.top = (isNum(c.y) ? Math.round(c.y) : 0) + "px";
       view.append(w);

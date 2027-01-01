@@ -101,16 +101,34 @@ final class Layouts {
      * "none") and {@code typing} ("mapping", "plugin", "normalised"): the control's own, or "" for the
      * layout's. {@code press}: a parameter button's ("flip", "momentary"), else "". {@code snap}: what a knob lands on
      * when dragged ({@code snap}, {@link Snap}), or null. {@code field}: a number field's look ({@link Field}), else null.
+     * {@code conditions}: when it shows and when it can be used ({@link Conditions}).
      */
     record Item(String kind, String ref, String label, boolean hideLabel, String icon, long iconSize, String style,
                 String size, long knobPx, String knobStyle, Text labelText, Text valueText, Format format,
                 List<Choice> choices, ValueMap values, String refresh, String typing, long width, long height,
                 String background, Place place, List<Item> children, Envelope envelope, At at, Shape shape,
-                List<Alternative> alternatives, String press, Snap snap, Field field, Map<String, ViewRole> roles) {
+                List<Alternative> alternatives, String press, Snap snap, Field field, Map<String, ViewRole> roles,
+                Conditions.Spec conditions) {
+        Item(String kind, String ref, String label, boolean hideLabel, String icon, long iconSize, String style,
+             String size, long knobPx, String knobStyle, Text labelText, Text valueText, Format format,
+             List<Choice> choices, ValueMap values, String refresh, String typing, long width, long height,
+             String background, Place place, List<Item> children, Envelope envelope, At at, Shape shape,
+             List<Alternative> alternatives, String press, Snap snap, Field field, Map<String, ViewRole> roles) {
+            this(kind, ref, label, hideLabel, icon, iconSize, style, size, knobPx, knobStyle, labelText, valueText, format, choices, values,
+                    refresh, typing, width, height, background, place, children, envelope, at, shape, alternatives, press, snap, field, roles, Conditions.Spec.NONE);
+        }
+
+        /** This item with its {@code visible_if} and {@code enabled_if}. */
+        Item when(Conditions.Spec conditions) {
+            if (conditions == Conditions.Spec.NONE) return this;
+            return new Item(kind, ref, label, hideLabel, icon, iconSize, style, size, knobPx, knobStyle, labelText, valueText, format,
+                    choices, values, refresh, typing, width, height, background, place, children, envelope, at, shape, alternatives, press, snap, field, roles, conditions);
+        }
+
         /** This item, standing on a canvas. */
         Item at(long x, long y) {
             return new Item(kind, ref, label, hideLabel, icon, iconSize, style, size, knobPx, knobStyle, labelText, valueText, format,
-                    choices, values, refresh, typing, width, height, background, place, children, envelope, new At(x, y), shape, alternatives, press, snap, field, roles);
+                    choices, values, refresh, typing, width, height, background, place, children, envelope, new At(x, y), shape, alternatives, press, snap, field, roles, conditions);
         }
 
         /** How a message names it: its kind and reference. */
@@ -224,7 +242,7 @@ final class Layouts {
     }
 
     /** {@code width}: the column's fixed width in layout units (0: its content's). */
-    record Column(String header, Text headerText, String background, boolean divider, long width, Place place, List<Item> items) {
+    record Column(String header, Text headerText, String background, boolean divider, long width, Place place, List<Item> items, Conditions.Spec conditions) {
     }
 
     /** Layout-wide text defaults. */
@@ -805,7 +823,7 @@ final class Layouts {
                     text(col, "header_font", "header_color", where),
                     optString(col.get("background"), where + ".background"),
                     bool(col.get("divider"), where + ".divider"), size(col.get("width"), where + ".width"), place(col, where),
-                    items(col.get("items"), where + ".items")));
+                    items(col.get("items"), where + ".items"), Conditions.parse(col)));
         }
         if (columns.isEmpty()) throw new IllegalArgumentException(what + ": no columns");
         return columns;
@@ -835,6 +853,10 @@ final class Layouts {
 
     /** {@code canvas}: whether the item is one of a canvas's. */
     private static Item item(Map<String, Object> o, String where, boolean canvas) {
+        return unconditional(o, where, canvas).when(Conditions.parse(o));
+    }
+
+    private static Item unconditional(Map<String, Object> o, String where, boolean canvas) {
         String kind = null;
         for (String k : KINDS) {
             if (!o.containsKey(k)) continue;
@@ -930,7 +952,7 @@ final class Layouts {
      */
     private static Item view(Map<String, Object> o, String background, String where) {
         for (String k : o.keySet())
-            if (!List.of("view", "roles", "width", "height", "background", "align", "valign", "x", "y", "section", "fill_height").contains(k))
+            if (!List.of("view", "roles", "width", "height", "background", "align", "valign", "x", "y", "section", "fill_height", "visible_if", "enabled_if").contains(k))
                 throw new IllegalArgumentException(where + ": a view takes no " + k);
         String kind = string(o.get("view"), where + ".view").trim();
         if (kind.isEmpty()) throw new IllegalArgumentException(where + ".view: no view chosen");

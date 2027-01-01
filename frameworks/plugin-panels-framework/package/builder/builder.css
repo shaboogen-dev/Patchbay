@@ -23,6 +23,23 @@
 .pv-alt { position: relative; }
 .pv-placed.pv-alt { position: absolute; }
 .pv-alt::after { content: "⇄"; position: absolute; top: -2px; right: -1px; font: 600 8px/1 sans-serif; color: var(--accent, #f2913a); pointer-events: none; }
+/* Enabled if false: Bitwig's disabled look, once however deep; Visible if false: not drawn, its space kept, a faint outline (the
+   designer only) to press it by, under everything else on its canvas */
+.pv-off { opacity: .55; }
+.pv-off .pv-off { opacity: 1; }
+.pv-hidden { visibility: hidden; position: relative; }
+.pv-placed.pv-hidden { position: absolute; z-index: -1; }
+.pv-canvas:has(> .pv-hidden) { isolation: isolate; }
+.pv-hidden::before { content: ""; position: absolute; inset: 0; border: 1px dashed rgba(255, 255, 255, .2); visibility: visible; }
+.pv-hidden.pv-sel { z-index: auto; }
+.pv-hidden.pv-sel::before { border: 1px solid var(--accent, #f2913a); }
+.pv-hidden .pv-hidden::before, .pv-hidden.pv-alt::after, .previewing .pv-hidden::before { visibility: hidden; }
+.pv-hidden > .pv-handle { visibility: visible; }
+/* Visible if / Enabled if in the Inspector, as Designer: Grid's */
+.cond-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; }
+.cond-head .cond-label { font-weight: 600; }
+.cond-row { border-left: 2px solid var(--line, #555); padding-left: 6px; margin: 4px 0 6px; }
+.cond-none { margin: 2px 0 4px; }
 .pv-shape { pointer-events: none; }
 .pv-shape.pv-placed { pointer-events: auto; } /* a box or line on a canvas: pressed on its empty area, it is selected */
 .pv-sectionline { position: absolute; } /* a canvas's sections drawn as lines (lines: true) */

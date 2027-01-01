@@ -378,6 +378,11 @@ final class Panels {
         final Map<Item, Map<String, Param>> viewRoles = new IdentityHashMap<>(); // a custom view's roles: null for none
         /** A control's alternatives: the parameter it shows follows other parameters' values. */
         final Map<Item, Alternatives> switches = new IdentityHashMap<>();
+        /** The items' and columns' visible_if and enabled_if, on the plug-in's parameters, and what follows them. */
+        private final Map<Object, Conditions.Pair> conditions = new IdentityHashMap<>();
+        private final Conditions.Watch watch = new Conditions.Watch();
+        /** A page's canvas with conditions, or in a column with them, paints its own section backgrounds, so they follow it. */
+        private boolean ownFills;
         /** The row being built and its knob aligner (null outside rows, or when the row doesn't align knobs). */
         private Item row;
         private RowAligner aligner;
@@ -486,7 +491,7 @@ final class Panels {
                 if (page.columns().size() != 1 || page.columns().get(0).items().size() != 1) continue;
                 Item cv = page.columns().get(0).items().get(0);
                 dve widget = canvases.get(cv);
-                if (widget == null) continue;
+                if (widget == null || conditions.containsKey(cv) || conditions.containsKey(page.columns().get(0))) continue; // it paints them itself
                 boolean footer = !page.footer().isEmpty();
                 List<SectionEdges.Fill> fills = new ArrayList<>();
                 for (Item f : cv.children()) {
@@ -721,10 +726,12 @@ final class Panels {
                 }
                 long outer = cellWidth;
                 cellWidth = inner;
+                ownFills = conditions.containsKey(column);
                 try {
                     for (Item item : column.items()) add(items, item, false, "column " + index);
                 } finally {
                     cellWidth = outer;
+                    ownFills = false;
                 }
                 dve full = col;
                 if (layout.fillHeight() && !spacers(column)) { // the column as tall as its row: the spare height above, below or around its content (valign)
@@ -738,7 +745,7 @@ final class Panels {
                 }
                 dve inside = padded(full, column.place().padding());
                 dve placed = background(inside, column.background(), "column " + column.header(), BACKGROUND_PAD);
-                gaps.column(placed, column.width() <= 0 ? 0 : column.width() + (placed == inside ? 0 : 2 * BACKGROUND_PAD));
+                gaps.column(conditional(placed, column), column.width() <= 0 ? 0 : column.width() + (placed == inside ? 0 : 2 * BACKGROUND_PAD));
             }
             return columns;
         }
@@ -861,6 +868,52 @@ final class Panels {
                 resolved.put(item, p);
             }
             modes = modeColours(resolver, all);
+            for (Item item : all) conditions(item, item.what(), item.conditions(), all);
+            for (Layouts.Page page : layout.pages())
+                for (Column column : page.columns())
+                    conditions(column, column.header().isEmpty() ? "a column" : "column '" + column.header() + "'", column.conditions(), all);
+        }
+
+        /** The {@code visible_if} and {@code enabled_if} of an item or a column ({@link Conditions}). */
+        private void conditions(Object of, String what, Conditions.Spec spec, List<Item> all) {
+            if (spec == Conditions.Spec.NONE) return;
+            for (String problem : spec.problems())
+                report("condition:" + layout.source() + ":" + what, layout.source() + ": " + what + ": " + problem + "; left out", null);
+            Conditions.Bound visible = bound(what + ": visible_if", spec.visible(), all), enabled = bound(what + ": enabled_if", spec.enabled(), all);
+            if (visible != null || enabled != null) conditions.put(of, new Conditions.Pair(visible, enabled));
+        }
+
+        /**
+         * A rule on the plug-in's parameters; null (logged) when it has none of a parameter, or of an option, that the
+         * rule names. Never fails the layout, and doesn't count for {@code min_resolved}. Options are named as in
+         * {@link #alternatives}.
+         */
+        private Conditions.Bound bound(String what, Conditions.Rule rule, List<Item> all) {
+            if (rule == null) return null;
+            List<Conditions.Check> checks = new ArrayList<>();
+            for (Conditions.Test t : rule.tests()) {
+                try {
+                    Param p = resolver.named(t.param());
+                    List<Layouts.Choice> options = t.name() == null ? List.of() : optionsOf(p, all);
+                    if (t.name() != null) {
+                        boolean known = false;
+                        if (!options.isEmpty()) for (Layouts.Choice c : options) known |= c.name().trim().equalsIgnoreCase(t.name());
+                        else for (String s : p.stepNames()) known |= s.trim().equalsIgnoreCase(t.name());
+                        if (!known) throw new LayoutError("'" + t.name() + "' is not an option of '" + t.param() + "'");
+                    }
+                    checks.add(new Conditions.Check(p, t, options));
+                } catch (LayoutError e) {
+                    report("condition:" + layout.source() + ":" + owner + ":" + what, layout.source() + ": " + owner + ": " + what + ": " + e.getMessage() + "; left out", null);
+                    return null;
+                }
+            }
+            return new Conditions.Bound(rule.any(), checks);
+        }
+
+        /** {@code widget} as the conditions of {@code of} (an item, a column) show it; itself without any. */
+        private dve conditional(dve widget, Object of) {
+            Conditions.Pair rules = conditions.get(of);
+            return rules == null ? widget : watch.follow(widget, rules);
         }
 
         /**
@@ -940,7 +993,7 @@ final class Panels {
             }
             dve widget = widget(item, where);
             if (widget == null) return;
-            dve placed = background(widget, item.background(), item.kind() + " " + item.ref(), 0);
+            dve placed = conditional(background(widget, item.background(), item.kind() + " " + item.ref(), 0), item);
             float across = inRow ? item.place().valign() : item.place().align();
             if (across >= 0 && !item.kind().equals("row")) {
                 dWb own = inRow ? dWb.ELS() : dWb.qFI(); // across the parent's cross axis: vertical in a row, horizontal in a column
@@ -1028,15 +1081,18 @@ final class Panels {
             row = null;
             aligner = null;
             cellWidth = 0;
+            boolean outerFills = ownFills;
+            ownFills |= conditions.containsKey(item);
             try {
                 for (Item child : item.children()) {
                     dve widget = widget(child, where + ", canvas");
                     if (widget == null) continue;
                     if (child.kind().equals("text")) widget = textBox(widget, child);
                     if (child.shape() == null) widget = background(widget, child.background(), child.kind() + " " + child.ref(), 0);
-                    canvas.place(widget, child.at().x(), child.at().y(), child.what());
+                    canvas.place(conditional(widget, child), child.at().x(), child.at().y(), child.what());
                 }
             } finally {
+                ownFills = outerFills;
                 row = outerRow;
                 aligner = outerAligner;
                 cellWidth = outerCell;
@@ -1063,7 +1119,7 @@ final class Panels {
                     if (own == null) return CanvasShape.create(item.width(), item.height(), null, null, 0, 0); // a bad colour: logged, nothing drawn
                     eeY tint = tinted("background_tint", own, BACKGROUND_TINT);
                     CanvasShape box = CanvasShape.create(item.width(), item.height(), tint, null, 0, 0);
-                    if (body != null) { // the body may paint it, out to its edge (SectionEdges): then the box leaves itself out
+                    if (body != null && !ownFills) { // the body may paint it, out to its edge (SectionEdges): then the box leaves itself out
                         fillColours.put(item, tint);
                         box.paintedElsewhere(edges::painting);
                     }

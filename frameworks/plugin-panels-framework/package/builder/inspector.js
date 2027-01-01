@@ -4,6 +4,7 @@
  * and Designer: Grid both draw a control's inspector from here, so the two can't drift apart.
  * PPBInspector(ctx) returns the functions; ctx gives what they work on (the editor, its fields, the layout, the
  * sheet's parameters) and the parts that stay each editor's own (a spacer's and a canvas's inspector, Align).
+ * ctx.conditions (optional): draws Visible if and Enabled if; the parameters at the values the preview shows ([] without a sheet).
  * ctx.source (optional): what owns the parameters, for the texts; Framework: Shell's is the plug-in (Designer: Grid: "module").
  */
 (function () {
@@ -154,6 +155,7 @@
       box.append(fSelect(it, "align", "align", "item", [[undefined, "default (the column's)"], ["left", "left"], ["center", "center"], ["right", "right"]], { title: "In a column: this item only" }));
       box.append(fSelect(it, "valign", "valign", "item", [[undefined, "default (the row's)"], ["top", "top"], ["center", "center"], ["bottom", "bottom"]], { title: "In a row: this item only" }));
       alignSection(box, ed.sel);
+      conditionsEditor(box, it, "item");
       otherKeys(box, it, PPB.KINDS.concat([...rel], ["x", "y"]), "item"); // x and y: where a placed item stands (its Placement)
     }
 
@@ -469,6 +471,110 @@
     }
 
     /**
+     * Visible if and Enabled if, as Designer: Grid has them: conditions on the plug-in's parameters (a switch is On or
+     * Off, named options by name, a number compared), all or any of which must hold. `level`: "item" or "column".
+     */
+    function conditionsEditor(box, it, level) {
+      if (!ctx.conditions) return;
+      const s = F.section("Conditions");
+      conditionField(s, it, level, "visible_if", "Visible if", "Shown only while this is true; its space stays either way");
+      conditionField(s, it, level, "enabled_if", "Enabled if", "Always shown; greyed out (dimmed, and it can't be used) while this is false");
+      box.append(s);
+    }
+
+    function conditionField(s, it, level, k, label, title) {
+      const L = layout(), now = ctx.conditions(), rule = it[k] === undefined ? { any: false, list: [] } : PPB.ruleOf(it[k]);
+      const head = el("div", "cond-head");
+      head.title = title;
+      head.append(el("span", "cond-label", label));
+      s.append(head);
+      const clear = () => edit(() => { delete it[k]; }, ed.sel);
+      if (!rule) {
+        s.append(help("The designer can't read this rule, and Bitwig leaves it out. Fix it in the JSON tab, or remove it."), field("", smallButton("Remove", "Remove this rule", clear)));
+        return;
+      }
+      const write = (any, list) => { if (list.length) setKey(it, k, { [any ? "any" : "all"]: list }, PPB.orderFor(level)); else delete it[k]; };
+      // each change starts from the rule as it is now: a typed number changes it without drawing these fields again
+      const cur = () => PPB.ruleOf(it[k]) || rule, valueNow = (i) => (PPB.conditionOf(cur().list[i]) || {}).value;
+      let note = null; // what it reads now: kept true while a number is typed
+      const put = (i, c) => { write(cur().any, cur().list.map((x, j) => (j === i ? c : x))); if (note) note.textContent = conditionNow(it, k, now) || ""; };
+      // the parameters, by name; one that shares its name with another, by its ID
+      const list = params(), names = list.map((p) => String(p.name).trim().toLowerCase());
+      const refOf = (p, i) => (names.indexOf(names[i]) === names.lastIndexOf(names[i]) && PPB.resolveRef(p.name, list) === p ? p.name : "id:" + p.id);
+      const offered = list.map((p, i) => ({ value: refOf(p, i), text: p.name, hint: "#" + p.index }));
+      const kindFor = (ref) => PPB.conditionKind(L, list, ref);
+      const fresh = (ref) => {
+        const kind = kindFor(ref), opts = kind === "enum" ? PPB.optionsOf(L, list, ref) : [], p = PPB.resolveRef(ref, now);
+        return kind === "bool" ? { param: ref, on: true } : kind === "enum" ? { param: ref, is: ((p && PPB.optionAt(p, opts)) || opts[0]).name } : { param: ref, is_not: 0 };
+      };
+      if (!rule.list.length) s.append(el("p", "muted cond-none", k === "enabled_if" ? "Always enabled." : "Always shown."));
+      if (rule.list.length > 1) s.append(F.select("When", { get: () => (rule.any ? "any" : "all"), set: (v) => write(v === "any", cur().list) },
+        [["all", "all of these hold"], ["any", "any of these holds"]], { title: "All: every condition must hold. Any: one is enough" }));
+      rule.list.forEach((c, i) => {
+        const row = el("div", "cond-row"), t = PPB.conditionOf(c), ref = isObj(c) && typeof c.param === "string" ? c.param : undefined;
+        const found = ref === undefined ? null : PPB.resolveRef(ref, list), at = list.indexOf(found);
+        const value = offered.some((o) => o.value === ref) ? ref : at >= 0 ? offered[at].value : ref; // written another way: shown as the parameter it is
+        const refs = value !== undefined && !offered.some((o) => o.value === value) ? [{ value, text: value + (list.length ? " (not in the plug-in)" : "") }].concat(offered) : offered;
+        row.append(F.pick("Parameter", { get: () => value, set: (v) => put(i, fresh(v)) }, refs, {}));
+        if (t) {
+          const kind = t.op === "on" ? "bool" : typeof t.value === "string" ? "enum" : "number";
+          const op = kind === "bool" ? (t.value ? "on" : "off") : t.op;
+          const ops = PPB.COND_OPS[kind];
+          row.append(F.select("", { get: () => op, set: (v) => {
+            if (kind === "bool") return put(i, { param: c.param, on: v === "on" });
+            const was = valueNow(i), one = Array.isArray(was) ? was[0] : was;
+            put(i, { param: c.param, [v]: v === "between" ? [one, 1] : one });
+          } }, ops, {}));
+          if (kind === "enum") {
+            const opts = PPB.optionsOf(L, list, c.param).map((o) => o.name), own = opts.find((n) => n.trim().toLowerCase() === t.value.trim().toLowerCase());
+            row.append(F.pick("Value", { get: () => own || t.value, set: (v) => put(i, { param: c.param, [t.op]: v }) },
+              (own ? [] : [{ value: t.value, text: t.value + (opts.length ? " (not an option)" : "") }]).concat(opts.map((n) => ({ value: n, text: n }))), {}));
+          }
+          if (kind === "number") {
+            const scale = PPB.conditionScale(L, list, c.param), unit = scale ? (scale.unit ? ` (${scale.unit})` : "") : " (0 to 1)";
+            const tip = scale ? `Its value, ${fmt(scale.min)} to ${fmt(scale.max)}${scale.unit ? " " + scale.unit : ""}` : "The normalised value: 0 is the parameter's lowest value, 1 its highest. Give a control on it a values mapping to write it as the plug-in shows it";
+            const num = (text, j) => F.number(text + unit, {
+              get: () => { const n = j < 0 ? valueNow(i) : valueNow(i)[j]; return scale ? scale.show(n) : n; },
+              set: (v) => {
+                if (!isNum(v)) return;
+                const n = scale ? scale.read(v) : PPB.round(Math.max(0, Math.min(1, v)), 7);
+                put(i, { param: c.param, [t.op]: j < 0 ? n : valueNow(i).map((x, m) => (m === j ? n : x)) });
+              },
+            }, { title: tip, step: "any", optional: false });
+            if (t.op === "between") row.append(num("From", 0), num("To", 1)); else row.append(num("Value", -1));
+          }
+        } else row.append(help("The comparison can't be read: choose the parameter again, or fix it in the JSON tab."));
+        row.append(smallButton("×", "Remove this condition", () => edit(() => write(cur().any, cur().list.filter((_, j) => j !== i)), ed.sel)));
+        s.append(row);
+      });
+      if (offered.length) s.append(field("", smallButton("+ Condition", k === "enabled_if" ? "Greyed out (dimmed, and it can't be used) unless this holds" : "Hidden unless this holds", () => edit(() => {
+        const last = rule.list.length ? rule.list[rule.list.length - 1].param : undefined;
+        const first = offered.find((o) => o.value === last) || offered.find((o) => kindFor(o.value) !== "number") || offered[0];
+        write(cur().any, cur().list.concat([fresh(first.value)]));
+      }, ed.sel))));
+      else s.append(help("Nothing to test yet: the plug-in's parameters aren't loaded. Open the shell with Edit Shell in Bitwig, or load the plug-in's sheet."));
+      const said = conditionNow(it, k, now);
+      if (said) s.append(note = help(said));
+    }
+
+    /** Under a rule: what it reads now (the preview's values), and what that does. */
+    function conditionNow(it, k, now) {
+      const rule = PPB.ruleOf(it[k]), L = layout();
+      if (!rule || !rule.list.length || !now.length) return null;
+      const reads = [...new Set(rule.list.map((c) => (isObj(c) && typeof c.param === "string" ? c.param.trim() : "")).filter(Boolean))], said = [], missing = [];
+      for (const ref of reads) {
+        const p = PPB.resolveRef(ref, now);
+        if (!p) { missing.push(ref); continue; }
+        const kind = PPB.conditionKind(L, now, ref), opt = kind === "enum" ? PPB.optionAt(p, PPB.optionsOf(L, now, ref)) : null;
+        said.push(`${p.name} (now ${kind === "bool" && isNum(p.value) ? (p.value >= 0.5 ? "On" : "Off") : opt ? opt.name : p.text || fmt(p.value)})`);
+      }
+      const off = k === "enabled_if" ? "greyed out: Bitwig dims it, and it can't be used" : "hidden", as = k === "enabled_if" ? "enabled" : "shown";
+      if (missing.length) return `${missing.join(", ")}: the plug-in has no such parameter, so Bitwig leaves this rule out and it is always ${as}.`;
+      const holds = PPB.ruleHolds(L, now, it[k]);
+      return (said.length ? `Reads ${said.join(", ")}. ` : "") + (holds === null ? `Bitwig can't read all of this rule, so it leaves it out and it is always ${as}.` : holds ? "True now, so it's shown as usual." : `False now, so it's ${off}.`);
+    }
+
+    /**
      * A rule's own typed-value settings, used while it is active: the same editors as the control's, by its kind (a knob:
      * typing and values; a dropdown: choices), for the rule's bound parameter. Nothing comes from the control.
      */
@@ -700,6 +806,7 @@
       box.append(fText(it, "background", "background", "item", { list: colourList(), colour: true, placeholder: "none" }));
       box.append(fSelect(it, "align", "align", "item", [[undefined, "default (the column's)"], ["left", "left"], ["center", "center"], ["right", "right"]], { title: "In a column: this item only" }));
       box.append(fSelect(it, "valign", "valign", "item", [[undefined, "default (the row's)"], ["top", "top"], ["center", "center"], ["bottom", "bottom"]], { title: "In a row: this item only" }));
+      conditionsEditor(box, it, "item");
     }
 
     function inspectEnvelope(box, it) {
@@ -777,7 +884,8 @@
       box.append(fText(it, "background", "background", "item", { list: colourList(), colour: true, placeholder: "none", title: "Fills the display's own box, behind it" }));
       box.append(fSelect(it, "align", "align", "item", [[undefined, "default (the column's)"], ["left", "left"], ["center", "center"], ["right", "right"]], { title: "In a column: this item only" }));
       box.append(fSelect(it, "valign", "valign", "item", [[undefined, "default (the row's)"], ["top", "top"], ["center", "center"], ["bottom", "bottom"]], { title: "In a row: this item only" }));
-      otherKeys(box, it, ["envelope", "scale", "points", "color", "fill_color", "display_color", "font", "width", "height", "background", "align", "valign", "x", "y"], "item");
+      conditionsEditor(box, it, "item");
+      otherKeys(box, it, ["envelope", "scale", "points", "color", "fill_color", "display_color", "font", "width", "height", "background", "align", "valign", "x", "y", "visible_if", "enabled_if"], "item");
     }
 
     /** What the sheet says about the item's parameter, with buttons; nothing is applied without a click. */
@@ -819,7 +927,7 @@
       box.append(d);
     }
 
-    return { inspectItem, pageActionField, changeKind, otherKeys, labelField, knobPx, growFor, sizeField, curveField, pointsEditor, formatEditor,
+    return { inspectItem, conditionsEditor, pageActionField, changeKind, otherKeys, labelField, knobPx, growFor, sizeField, curveField, pointsEditor, formatEditor,
       alternativesEditor, ruleOwn, choicesEditor, snapEditor, valuesEditor, inspectEnvelope, hintsFor };
   };
 })();

@@ -2,6 +2,7 @@
 
 DetachedParamTest: a Grid module's parameters are read outside a project (Bitwig's pictures of module files) as inside one.
 HiddenLabelTest: knobs lined up in a row, with and without labels.
+ConditionsTest: visible_if and enabled_if on controls, rows and canvases, followed as the parameters change.
 RegionTest: a region of controls on a module outside a project: a meter among them, toggles with and without a label.
 
   python <workspace>/Internal/tools/gated.py --name shell-offline -- python run.py <Framework: Shell zip or helper.jar> <Designer: Grid zip> <Designer: Grid's tools/dev/undo-roundtrip> <Framework: Interface zip>
@@ -10,6 +11,7 @@ Only through the gate: it writes in the current folder. The harness that makes a
 when they are elsewhere: JDK; BITWIG (Bitwig 6.1.4's own files), BITWIG_JAR, BITWIG_LIBS, PATCHBAY_API (its patchbay-api.jar).
 """
 import os, subprocess, sys, zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; work = Path.cwd(); E = os.environ.get
@@ -31,8 +33,10 @@ c = run(bin + "javac", "-encoding", "UTF-8", "-proc:none", "-nowarn", "-cp", cp,
 if c.returncode: sys.exit(c.stdout + c.stderr)
 (work / "m.txt").write_text("Premain-Class: OpenAgent\n"); run(bin + "jar", "cfm", "agent.jar", "m.txt", *[x for p in sorted((work / "out").glob("OpenAgent*.class")) for x in ("-C", "out", p.name)])
 good = True
-for test in ("HiddenLabelTest", "RegionTest", "DetachedParamTest"):
-    r = run(bin + "java", "-javaagent:agent.jar", "-DinstallationRoot=" + bitwig, "-Djava.library.path=" + bitwig + "/bin", "--enable-native-access=ALL-UNNAMED", "-cp", cp, test)
+TESTS = E("TESTS", "HiddenLabelTest RegionTest DetachedParamTest ConditionsTest").split()
+def test_run(test): return run(bin + "java", "-javaagent:agent.jar", "-DinstallationRoot=" + bitwig, "-Djava.library.path=" + bitwig + "/bin", "--enable-native-access=ALL-UNNAMED", "-cp", cp, test)
+with ThreadPoolExecutor(4) as pool: results = list(pool.map(test_run, TESTS)) # at the same time
+for test, r in zip(TESTS, results):
     out = r.stdout.splitlines(); (work / (test + ".log")).write_text(r.stdout + r.stderr, "utf8")
     ok = any(l.startswith("OK   ") for l in out) and not any(l.startswith("FAIL") for l in out); good &= ok
     print("\n".join(l[:600] for l in out if l.startswith(("OK", "FAIL", "     "))) or (r.stdout + r.stderr)[-3000:]); print("PASS" if ok else "FAIL", test)

@@ -72,7 +72,7 @@ final class Canvas extends dve {
     public void iK_() {
         for (Child c : children) {
             long x = eLY(c.x), y = eLY(c.y);
-            if (c.widget instanceof CanvasShape shape) { // from edge to edge, so shapes that touch in the layout touch on screen
+            if ((c.widget instanceof Conditional w ? w.content() : c.widget) instanceof CanvasShape shape) { // from edge to edge, so shapes that touch in the layout touch on screen
                 c.widget.cfM(x, y, shape.across(x, c.x), shape.down(y, c.y)); // position and size
                 continue;
             }

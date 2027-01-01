@@ -209,6 +209,30 @@ Values in a layout are normalised, 0 to 1.
 - Without a `label`, the control shows the name of the parameter it shows. Give it a `label` to keep the name, and its width, fixed.
 - A `bind` parameter counts as used, so `auto:` items don't take it. An alternative whose parameters the plug-in doesn't have is left out (logged); alternatives don't count towards `min_resolved`.
 
+**Conditions**: an item can be shown, or usable, only while the plug-in's parameters are at certain values (a note value knob that shows while the delay syncs, a depth knob that greys out while its modulation is off):
+
+```json
+{ "knob": "DelayNote", "visible_if": { "all": [ { "param": "DelaySync", "is": "Note" } ] } },
+{ "knob": "ModDepth", "enabled_if": { "any": [ { "param": "ModOn", "on": true }, { "param": "ModRate", "above": 0.5 } ] } }
+```
+
+- `visible_if` hides the item while it doesn't hold. Its place stays empty and nothing else moves; the mouse goes through to what is under it, so two items on a canvas can stand in one place and show in turn.
+- `enabled_if` greys the item out while it doesn't hold: Bitwig's own disabled look, with the value still shown and followed, and nothing in it can be used from the shell. Automation, Remote Controls and the plug-in's own window work as always.
+- Both go on any item except a `spacer`: controls, displays, `view`, `text`, `box`, `line`, `row` and `canvas`, and on a column of `columns`. What is in a row, canvas or column follows it: an item shows, or is usable, only while its own conditions and those of everything it is in hold.
+- A rule is an object with one key: `all` (every condition holds) or `any` (one is enough), a list of conditions. A condition is an object with `param`, a parameter named as any item does (not `auto:`), and one comparison:
+
+| Comparison | Holds while the parameter is |
+|---|---|
+| `"on"`: `true` or `false` | on (0.5 or above), or off |
+| `"is"`, `"is_not"`: an option's name or a number | at that value, or at any other |
+| `"above"`, `"below"`, `"at_least"`, `"at_most"`: a number | on that side of it |
+| `"between"`: `[from, to]` | from one to the other, both included |
+
+- Numbers are the parameter's normalised value, 0 to 1. Option names are found as for alternatives (the `choices` of the first `dropdown` or `options` on the parameter, else its step names), compared without regard to case.
+- They follow live: automation, the plug-in's own window, a preset and undo all count, with nothing laid out again. A condition reads parameters and never sets one.
+- They work beside `alternatives` (a condition reads the parameter it names, whichever one the control shows), mode colours and pages.
+- A rule that can't be read, or that names a parameter or an option the plug-in doesn't have, is left out (logged): the item shows and works as without it. Conditions don't count towards `min_resolved`, and a parameter named only in a condition doesn't count as used by `auto:`.
+
 **Stripe**: `"stripe": true` on the layout draws an accent line along the shell's top edge, across its whole width (under Bitwig's toolbar, or at the top when `"toolbar": false`), 2 layout units thick, in the theme's `Knob Value Color` (the knobs' value arc colour). `{ "color": "Panel Orange", "height": 3 }` sets its colour (a theme colour name or `#rrggbb` / `#rrggbbaa`) and height (1 to 20 layout units); each key is optional, no other keys. The stripe sits above the layout's top `padding` and counts in the shell's height. `false` or no `stripe`: none.
 
 **Mode colours**: a colour for each mode of a parameter (a reverb's mode, a compressor's character), shown live on the parts the layout names:
@@ -358,12 +382,13 @@ For a shell designer: every key a layout file can hold. A file holds one layout,
 |---|---|
 | Layout | `match` (`name` required, `vendor`, `format`, `id`); `columns` and `footer`, or `pages`; `width`, `padding`, `gap`, `dividers`, `background`; `title`, `toolbar` (`true`, `false` or `{pages, sidechain, outputs, search, position, style, size, gap, background, divider, list, order, align, page_pieces}`), `search`, `page_chooser` (`tabs`, `dropdown`, `none`), `page_wrap`; `title_font`, `header_font`, `label_font`, `value_font` and their `_color`; `header_height`, `label_height`, `value_height`, `footer_gap`, `fill_height`; `min_resolved`; `refresh`, `typing` (defaults for every control); `stripe`, `mode_colors` |
 | Page (in `pages`) | `name`, `columns`, `footer` |
-| Column | `items`; `header`, `header_font`, `header_color`; `width`, `padding`, `gap`, `align`, `valign` (with `fill_height`), `divider`, `background` |
-| Item | one kind: `knob`, `dropdown`, `options` (with `direction`), `toggle`, `value`, `number` (with `look`, `bar`, `text_align`), `slider` (with `direction`), `meter`, `text`, `row`, `envelope`, `spacer` (`true`, alone), `canvas`, `view` (with `roles`), `page` (`"previous"`, `"next"` or a page number from 1), `button` (a parameter, with `press`: `flip` or `momentary`), and on a canvas `box` and `line`; on a canvas also `x` and `y` (required); then `label` (text, `{icon, text, size}` or `false`), `font`, `color`, `value_font`, `value_color`, `value_format`; `size` (theme size or a number), `knob_style`, `style`; `choices`; `values`, `refresh`, `typing`; `alternatives` (knob, dropdown, options, toggle, value, number, slider, button); `width`, `height`, `background`, `align`, `valign` |
-| Row | `row` (items), `gap`, `valign`, `width`, `padding`, `align_knobs`, `background` |
-| Canvas | `canvas` (items, each with `x` and `y`), `width`, `height` (both required), `background`, `align`, `valign`, `sections` (`columns`: [{`size`, `rows`, `pin`, `pins`, `divider`, `row_dividers`, `background`, `row_backgrounds`}], or `bands`: [{`columns`, `size`, `pin`, `divider`, `background`}]; `lines`) |
-| Box, line | `box` (`true`), `width`, `height`, `background`, `frame`, `frame_width`, `radius`; `line` (`"horizontal"`, `"vertical"`), `width`, `height`, `color` |
+| Column | `items`; `header`, `header_font`, `header_color`; `width`, `padding`, `gap`, `align`, `valign` (with `fill_height`), `divider`, `background`; `visible_if`, `enabled_if` |
+| Item | one kind: `knob`, `dropdown`, `options` (with `direction`), `toggle`, `value`, `number` (with `look`, `bar`, `text_align`), `slider` (with `direction`), `meter`, `text`, `row`, `envelope`, `spacer` (`true`, alone), `canvas`, `view` (with `roles`), `page` (`"previous"`, `"next"` or a page number from 1), `button` (a parameter, with `press`: `flip` or `momentary`), and on a canvas `box` and `line`; on a canvas also `x` and `y` (required); then `label` (text, `{icon, text, size}` or `false`), `font`, `color`, `value_font`, `value_color`, `value_format`; `size` (theme size or a number), `knob_style`, `style`; `choices`; `values`, `refresh`, `typing`; `alternatives` (knob, dropdown, options, toggle, value, number, slider, button); `width`, `height`, `background`, `align`, `valign`; `visible_if`, `enabled_if` (every kind but `spacer`) |
+| Row | `row` (items), `gap`, `valign`, `width`, `padding`, `align_knobs`, `background`; `visible_if`, `enabled_if` |
+| Canvas | `canvas` (items, each with `x` and `y`), `width`, `height` (both required), `background`, `align`, `valign`, `sections` (`columns`: [{`size`, `rows`, `pin`, `pins`, `divider`, `row_dividers`, `background`, `row_backgrounds`}], or `bands`: [{`columns`, `size`, `pin`, `divider`, `background`}]; `lines`); `visible_if`, `enabled_if` |
+| Box, line | `box` (`true`), `width`, `height`, `background`, `frame`, `frame_width`, `radius`; `line` (`"horizontal"`, `"vertical"`), `width`, `height`, `color`; both: `visible_if`, `enabled_if` |
 | `alternatives` | [{`when`: {`param`, and `values` ([option names]) or `range` ([lo, hi], 0..1)}, `bind`, and optionally `values`, `typing` (knob) and `choices` (knob, dropdown, options), as on a control}], in order; `typing` defaults to `mapping` with `values`, else `plugin` |
+| `visible_if`, `enabled_if` | {`all`: [conditions]} or {`any`: [conditions]}; a condition is {`param`, and one of `on` (`true`, `false`), `is`, `is_not` (an option name or a number), `above`, `below`, `at_least`, `at_most` (a number), `between` ([from, to])}, numbers 0..1 |
 | `stripe` | `true`, `false`, or `{color, height}` (height 1 to 20, default 2; colour default the theme's `Knob Value Color`) |
 | `mode_colors` | `param` (required), `map` (required: mode name -> colour, or -> {target: colour}), `mix` ({target: 0..1}), `apply` (`stripe`, `knob_arc`, `header`, `divider`, `background_tint`, `envelope`, `toolbar`; default `stripe` (with a stripe) and `knob_arc`) |
 | `padding` | on the layout, a column or a row: a number (every side) or `[left, right, top, bottom]`, each 0 to 200; inside `width` |

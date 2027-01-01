@@ -4,6 +4,16 @@ Patchbay was called BML before 1.0; old file names are listed in [Updating](docs
 
 Changes to Patchbay Mod Loader, newest first. Mods have their own notes on the [Mods releases page](https://github.com/shaboogen-dev/Mods/releases). Versions before 0.36.0-dev.13 were test builds; their notes are on the [releases page](https://github.com/shaboogen-dev/Patchbay/releases).
 
+## 1.0.1 (1 Jan 2027)
+
+### Added
+
+- **Framework: Shell** 1.0.1: an item on a shell can be shown, or usable, only while the plug-in's parameters are at certain values, such as a note value knob that shows while the delay syncs. Hidden, it leaves its place empty and nothing else moves; not usable, it is greyed out and still shows its value ([Conditions](frameworks/plugin-panels-framework/README.md)). Designer: Shell 1.0.1 sets them, and needs this version.
+
+### Fixed
+
+- **macOS:** Cmd+C, Cmd+X, Cmd+V and Cmd+A work in Patchbay's text fields and lists; only Ctrl did. Option and Cmd with the arrow keys move by word and by line, as elsewhere on a Mac.
+
 ## 1.0.0 (31 Dec 2026)
 
 Everything since 0.36.0-dev.32, and the changes of 0.36.0-dev.20 to dev.31 that had no notes of their own.

@@ -4,7 +4,7 @@
   "mod": {
     "id": "plugin-panels-framework",
     "name": "Framework: Shell",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "author": "shaboogen",
     "description": "Shows a plug-in in a native shell: its parameters on Bitwig's own knobs, dropdowns and buttons, laid out by a file in a folder you choose",
     "area": "Framework",
